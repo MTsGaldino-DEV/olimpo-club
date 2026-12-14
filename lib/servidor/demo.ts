@@ -25,3 +25,10 @@ export async function resetarBarbearia(db: SupabaseClient, barbeariaId: string, 
     ok(await db.from(tabela).insert(linhas.map((l) => ({ ...l, barbearia_id: barbeariaId }))), tabela);
   }
 }
+
+export async function simularProximoDia(db: SupabaseClient, barbeariaId: string): Promise<void> {
+  const loja = ok(await db.from("barbearias").select("deslocamento_dias").eq("id", barbeariaId).single(), "barbearias")!;
+  // ponytail: lê e grava; dois cliques simultâneos somam um dia só (o botão trava enquanto roda)
+  const nova = { deslocamento_dias: loja.deslocamento_dias + 1 };
+  ok(await db.from("barbearias").update(nova).eq("id", barbeariaId).select("id").single(), "barbearias");
+}

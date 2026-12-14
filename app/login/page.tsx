@@ -10,7 +10,7 @@ const campo = "mt-1 w-full rounded-lg border border-line px-3 py-2";
 export default async function Login({ searchParams }: { searchParams: Promise<{ erro?: string }> }) {
   const { erro } = await searchParams;
   return (
-    <main className="flex min-h-screen items-start justify-center bg-bg px-4 pt-16 text-text">
+    <main className="flex min-h-screen items-start justify-center bg-bg px-4 pt-16 text-text [--foco:#4f7cf3]">
       <div className="w-full max-w-sm rounded-2xl border border-line bg-card p-8">
         <h1 className="flex items-center justify-center gap-2 font-display text-2xl font-bold">
           <Crown aria-hidden className="text-brand" />
