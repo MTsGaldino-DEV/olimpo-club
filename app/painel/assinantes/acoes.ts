@@ -11,8 +11,9 @@ import {
   type PedidoPlano,
 } from "@/lib/servidor/painel-assinantes";
 
+// "layout": o primeiro plano faz "Assinantes" aparecer no menu
 function reler<T extends { ok: boolean }>(r: T): T {
-  if (r.ok) revalidatePath("/painel/assinantes");
+  if (r.ok) revalidatePath("/painel", "layout");
   return r;
 }
 

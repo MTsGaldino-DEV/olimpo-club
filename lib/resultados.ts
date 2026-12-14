@@ -93,7 +93,7 @@ export function resumo(envios: Envio[], rets: Retorno[]) {
   };
 }
 
-export function numerosDoMes(ags: Ag[], mes: string, agora: string) {
+export function numerosDoMes(ags: Pick<Ag, "inicio" | "total" | "status">[], mes: string, agora: string) {
   const doMes = ags.filter((a) => a.inicio.startsWith(mes));
   const feitos = doMes.filter((a) => a.inicio < agora && a.status === "marcado");
   const faturamento = feitos.reduce((soma, a) => soma + a.total, 0);

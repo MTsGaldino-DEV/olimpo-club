@@ -6,9 +6,9 @@ import type { Plano, Servico } from "@/lib/tipos";
 import { botao, botaoEscuro, campo, Dialogo, Recado, rotulo, useEnvio } from "../agenda/Dialogo";
 import { salvarPlano } from "./acoes";
 
-type Props = { plano?: Plano; servicos: Servico[] };
+type Props = { plano?: Plano; servicos: Servico[]; texto?: string };
 
-/** Sem `plano`: o cartão "Novo plano". */
+/** Sem `plano`: o cartão de criar, escrito com `texto`. */
 export function PlanoBotao(props: Props) {
   const [aberto, setAberto] = useState(false);
   return (
@@ -31,7 +31,7 @@ export function PlanoBotao(props: Props) {
           className="flex cursor-pointer items-center justify-center gap-1.5 rounded-[14px] border border-dashed border-line p-3.5 font-semibold text-suave hover:bg-card"
         >
           <Plus aria-hidden className="size-4" />
-          Novo plano
+          {props.texto ?? "Novo plano"}
         </button>
       )}
       {aberto && <Formulario {...props} aoFechar={() => setAberto(false)} />}

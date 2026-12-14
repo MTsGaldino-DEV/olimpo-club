@@ -1,14 +1,13 @@
 import type { Servico } from "./tipos.ts";
 
-/** Marca ou desmarca `id`. Combo tira os itens dele; item tira o combo que o contém. O novo vai para o fim. */
+/** Serviços avulsos que `id` faz: dois pedidos que fazem o mesmo avulso não vão juntos. */
+const partes = (id: string, servicos: Servico[]) => servicos.find((s) => s.id === id)?.itens ?? [id];
+
+/** Marca ou desmarca `id`. O novo tira quem repete serviço dele (item, combo ou outro combo) e vai para o fim. */
 export function alternar(selecionados: string[], id: string, servicos: Servico[]): string[] {
   if (selecionados.includes(id)) return selecionados.filter((s) => s !== id);
-  const novo = servicos.find((s) => s.id === id);
-  const conflita = (outro: string) => {
-    const o = servicos.find((s) => s.id === outro);
-    return !!(novo?.itens?.includes(outro) || o?.itens?.includes(id));
-  };
-  return [...selecionados.filter((s) => !conflita(s)), id];
+  const novas = partes(id, servicos);
+  return [...selecionados.filter((s) => !partes(s, servicos).some((p) => novas.includes(p))), id];
 }
 
 export function somar(selecionados: string[], servicos: Servico[]): { min: number; preco: number } {
@@ -28,10 +27,9 @@ export function somar(selecionados: string[], servicos: Servico[]): { min: numbe
 export const naoCabe = (id: string, selecionados: string[], servicos: Servico[], folga: number) =>
   somar(alternar(selecionados, id, servicos), servicos).min > folga;
 
-/** Não vazio, todos existem, sem repetição, sem combo junto com item dele. */
+/** Não vazio, todos existem e nenhum serviço avulso feito duas vezes (nem repetido, nem dentro de combo). */
 export function pedidoValido(selecionados: string[], servicos: Servico[]): boolean {
-  if (selecionados.length === 0 || new Set(selecionados).size !== selecionados.length) return false;
-  const achados = selecionados.map((id) => servicos.find((s) => s.id === id));
-  if (achados.some((s) => !s)) return false;
-  return !achados.some((s) => s?.itens?.some((i) => selecionados.includes(i)));
+  if (selecionados.length === 0 || !selecionados.every((id) => servicos.some((s) => s.id === id))) return false;
+  const feitos = selecionados.flatMap((id) => partes(id, servicos));
+  return new Set(feitos).size === feitos.length;
 }
