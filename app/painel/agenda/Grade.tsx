@@ -20,7 +20,7 @@ export type Coluna = { chave: string; dia: string; pistas: Barbeiro[]; cabecalho
 
 export function Grade({ colunas, agendamentos, bloqueios, expediente, agora }: Omit<DadosGrade, "barbeiros"> & { colunas: Coluna[] }) {
   const marcados = agendamentos.filter((a) => a.status !== "cancelado");
-  const faixa = faixaHoras(expediente, marcados);
+  const faixa = faixaHoras(expediente, marcados, bloqueios);
   const [de, ate] = faixa;
   const horas = Array.from({ length: (ate - de) / 60 }, (_, i) => hhmm(de + i * 60));
   const minutoAgora = minutos(agora.slice(11));

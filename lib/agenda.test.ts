@@ -56,6 +56,20 @@ test("grade de horas: do menor abrir ao maior fechar, esticada pelo que estiver 
   assert.deepEqual(faixaHoras({ 0: null }, []), [540, 1080]);
 });
 
+test("grade de horas: bloqueio de um dia estica; o de vários dias ou do dia inteiro, não", () => {
+  assert.deepEqual(faixaHoras(exp, [], [ag("2026-12-14T19:00", "2026-12-14T20:00")]), [480, 1200]);
+  assert.deepEqual(faixaHoras(exp, [], [ag("2026-12-14T07:00", "2026-12-14T08:00")]), [420, 1140]);
+  assert.deepEqual(faixaHoras(exp, [], [ag("2026-12-14T22:00", "2026-12-15T00:00")]), [480, 1440]);
+  const longos = [
+    ag("2026-12-13T00:00", "2026-12-16T00:00"),
+    ag("2026-12-14T00:00", "2026-12-15T00:00"),
+    ag("2026-12-12T22:00", "2026-12-14T07:00"),
+  ];
+  assert.deepEqual(faixaHoras(exp, [], longos), [480, 1140]);
+  // continua desenhado, recortado na grade
+  assert.deepEqual(posicao(longos[0], "2026-12-14", [480, 1140]), { topo: 0, altura: 660 });
+});
+
 test("posição na coluna do dia, recortada na grade", () => {
   const faixa: [number, number] = [540, 1140];
   assert.deepEqual(posicao(ag("2026-12-14T10:00", "2026-12-14T10:50"), "2026-12-14", faixa), { topo: 60, altura: 50 });

@@ -73,11 +73,21 @@ type Intervalo = { inicio: string; fim: string };
 const noDia = (texto: string, dia: string) =>
   texto.startsWith(dia) ? minutos(texto.slice(11)) : texto < dia ? 0 : 1440;
 
-/** Horas cheias, em minutos: do menor abrir ao maior fechar, esticadas pelos atendimentos fora do expediente. */
-export function faixaHoras(exp: Expediente, atendimentos: Intervalo[]): [de: number, ate: number] {
+/** Começa e termina no mesmo dia (ou à meia-noite seguinte), sem ser o dia inteiro. */
+const deUmDia = ({ inicio, fim }: Intervalo) => {
+  const dia = inicio.slice(0, 10);
+  return fim.startsWith(dia) || (fim === `${addDias(dia, 1)}T00:00` && !inicio.endsWith("T00:00"));
+};
+
+/**
+ * Horas cheias, em minutos: do menor abrir ao maior fechar, esticadas pelos atendimentos e bloqueios fora
+ * do expediente. Bloqueio de vários dias ou do dia inteiro não estica (viraria 00 a 24): só é recortado.
+ */
+export function faixaHoras(exp: Expediente, atendimentos: Intervalo[], bloqueios: Intervalo[] = []): [de: number, ate: number] {
+  const itens = [...atendimentos, ...bloqueios.filter(deUmDia)];
   const abertos = Object.values(exp).filter((e) => e !== null);
-  const inicios = [...abertos.map((e) => e[0]), ...atendimentos.map((a) => minutos(a.inicio.slice(11)))];
-  const fins = [...abertos.map((e) => e[1]), ...atendimentos.map((a) => noDia(a.fim, a.inicio.slice(0, 10)))];
+  const inicios = [...abertos.map((e) => e[0]), ...itens.map((a) => minutos(a.inicio.slice(11)))];
+  const fins = [...abertos.map((e) => e[1]), ...itens.map((a) => noDia(a.fim, a.inicio.slice(0, 10)))];
   if (!inicios.length) return [540, 1080];
   return [Math.floor(Math.min(...inicios) / 60) * 60, Math.ceil(Math.max(...fins) / 60) * 60];
 }
