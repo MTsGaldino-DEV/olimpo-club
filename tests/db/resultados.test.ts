@@ -154,7 +154,7 @@ before(async () => {
 const ids = (r: { sequenciaId: string }[]) => r.map((x) => x.sequenciaId);
 
 test("início de cada período", () => {
-  assert.deepEqual(["7d", "mes", "3m", "6m", ["mes"], undefined].map(lerPeriodo), ["7d", "mes", "3m", "3m", "3m", "3m"]);
+  assert.deepEqual(["7d", "mes", "3m", "6m", ["mes"], undefined].map(lerPeriodo), ["7d", "mes", "3m", "mes", "mes", "mes"]);
   assert.equal(inicioDoPeriodo("7d", "2030-06-15"), "2030-06-09");
   assert.equal(inicioDoPeriodo("mes", "2030-06-15"), "2030-06-01");
   assert.equal(inicioDoPeriodo("3m", "2030-06-15"), "2030-03-15");

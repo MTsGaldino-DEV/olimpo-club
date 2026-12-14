@@ -10,8 +10,8 @@ import { dados, todas, type BarbeariaDados } from "./carregar.ts";
 
 export const PERIODOS = { "7d": "7 dias", mes: "Este mês", "3m": "3 meses" } as const;
 export type Periodo = keyof typeof PERIODOS;
-/** Do endereço da página; o que não for um período vira "3 meses" (no começo do mês, "Este mês" viria quase vazio). */
-export const lerPeriodo = (v: unknown): Periodo => (Object.keys(PERIODOS) as Periodo[]).find((p) => p === v) ?? "3m";
+/** Do endereço da página; o que não for um período vira "Este mês". */
+export const lerPeriodo = (v: unknown): Periodo => (Object.keys(PERIODOS) as Periodo[]).find((p) => p === v) ?? "mes";
 
 export type EnvioPainel = Envio & { tipo: TipoAutomacao; referenciaId: string | null; mimo: string | null };
 /** Plano recuperado, no formato de um retorno para os mesmos cálculos: sem agendamento, `valor` é o preço do plano. */

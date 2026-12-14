@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { addDias, diaSemana, minutos } from "../horarios.ts";
 import { cicloInicio } from "../plano.ts";
-import { doBanco } from "../relogio.ts";
+import { addMeses, diasEntre, doBanco } from "../relogio.ts";
 import { retornos } from "../resultados.ts";
 import { ehSumido, ritmo } from "../ritmo.ts";
 import { DEMO } from "./barbearias.ts";
@@ -201,5 +201,54 @@ test("o mimo das automações é um serviço que a barbearia vende", () => {
     assert.ok(enviados.length > 0, onde);
     for (const m of enviados) assert.equal(m.mimo, esperado, onde);
     if (def.barbearia.slug === "porto") for (const m of d.mensagens) assert.doesNotMatch(m.texto, /pezinho/i, onde);
+  }
+});
+
+test("cada um dos últimos 6 meses tem retorno de sumido e de aniversário", () => {
+  for (const { hoje, d, onde } of CASOS) {
+    const tipoDe = new Map(d.automacoes.map((a) => [a.id, a.tipo]));
+    const buscam = d.sequencias.filter((s) => ["sumido", "aniversario"].includes(tipoDe.get(s.automacao_id)!));
+    const envios = buscam.flatMap((s) =>
+      d.mensagens
+        .filter((m) => m.sequencia_id === s.id && m.autor === "automacao")
+        .map((m) => ({ sequenciaId: s.id, clienteId: s.cliente_id, passo: m.passo!, em: doBanco(m.em), editada: m.editada, comMimo: m.mimo !== null })),
+    );
+    const ags = d.agendamentos.map((a) => ({ id: a.id, clienteId: a.cliente_id, criadoEm: doBanco(a.criado_em), inicio: doBanco(a.inicio), total: a.total, status: a.status }));
+    const rets = retornos(envios, ags, 7);
+    for (let n = 0; n <= 5; n++) {
+      const mes = addMeses(hoje, -n).slice(0, 7);
+      // no dia 1 o mês ainda não tem passado: nada pode ter sido enviado antes de hoje
+      if (n === 0 && hoje.endsWith("-01")) continue;
+      for (const tipo of ["sumido", "aniversario"]) {
+        const doMes = rets.filter((r) => {
+          const s = buscam.find((x) => x.id === r.sequenciaId)!;
+          // enviado e marcado no mesmo mês: é o que "Este mês" mostra
+          return tipoDe.get(s.automacao_id) === tipo && r.em.startsWith(mes) && envios.some((e) => e.sequenciaId === s.id && e.em.startsWith(mes));
+        });
+        assert.ok(doMes.length >= 1, `${onde}: sem retorno de ${tipo} em ${mes}`);
+        assert.ok(doMes.every((r) => r.valor > 0), `${onde}: retorno sem valor em ${mes}`);
+      }
+    }
+  }
+});
+
+test("quem foi chamado como sumido estava há pelo menos 21 dias sem vir", () => {
+  for (const { d, onde } of CASOS) {
+    const sumido = d.automacoes.find((a) => a.tipo === "sumido")!.id;
+    for (const s of d.sequencias.filter((x) => x.automacao_id === sumido)) {
+      const visitas = d.agendamentos
+        .filter((a) => a.cliente_id === s.cliente_id && a.status === "marcado")
+        .map((a) => doBanco(a.inicio).slice(0, 10))
+        .filter((dia) => dia < s.iniciada_em)
+        .sort();
+      assert.ok(visitas.length && diasEntre(visitas.at(-1)!, s.iniciada_em) >= 21, `${onde}: ${visitas.at(-1)} / ${s.iniciada_em}`);
+    }
+  }
+});
+
+test("Navalha: planos recuperados em pelo menos 2 meses", () => {
+  for (const { d, onde } of CASOS.filter((c) => c.def.barbearia.slug === "navalha")) {
+    const meses = new Set(d.sequencias.filter((s) => s.estado === "pago").map((s) => s.encerrada_em!.slice(0, 7)));
+    assert.ok(meses.size >= 2, `${onde}: ${[...meses]}`);
   }
 });

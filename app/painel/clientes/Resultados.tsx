@@ -86,16 +86,20 @@ export function VisaoGeral({
   periodo: Periodo;
   retornoDias: number;
 }) {
-  const agendados = resumo(d.envios, d.agendou);
-  const recuperado = soma(d.pagos);
-  const porMesValores = porMes([...seisMeses.agendou, ...seisMeses.pagos], meses);
+  // os totais somam só as automações da tabela (sem plano, a de plano vencido não aparece nem conta)
+  const tipos = automacoes.map((a) => a.tipo);
+  const visivel = recorte(d, ...tipos);
+  const noGrafico = recorte(seisMeses, ...tipos);
+  const agendados = resumo(visivel.envios, visivel.agendou);
+  const recuperado = soma(visivel.pagos);
+  const porMesValores = porMes([...noGrafico.agendou, ...noGrafico.pagos], meses);
   const voltaveis = recorte(d, "sumido", "aniversario");
   const caminho = funil(voltaveis.envios, voltaveis.respondidas, voltaveis.agendou, d.ags, agora);
 
   return (
     <>
       <ul className="mb-3.5 grid grid-cols-4 gap-3">
-        <Cartao titulo="Mensagens enviadas" valor={d.envios.length} nota={paraQuantos(d.envios)} />
+        <Cartao titulo="Mensagens enviadas" valor={visivel.envios.length} nota={paraQuantos(visivel.envios)} />
         <Cartao
           titulo="Clientes que agendaram depois"
           valor={agendados.clientesAgendaram}
@@ -159,6 +163,7 @@ function LinhaAutomacao({ automacao: a, d, agora, periodo }: { automacao: Automa
   const busca = a.tipo === "sumido" || a.tipo === "aniversario";
   const f = funil(d.envios, d.respondidas, a.tipo === "plano_vencido" ? d.pagos : d.agendou, d.ags, agora);
   const presenca = a.tipo === "lembrete" ? comparecimento(d.envios, d.ags, agora) : null;
+  // contado por sequência, como no caminho da aba: "% voltaram" é sobre este número
   const resultado = presenca
     ? `${pct(presenca.vieram, presenca.vieram + presenca.faltaram)} vieram`
     : busca
@@ -172,7 +177,7 @@ function LinhaAutomacao({ automacao: a, d, agora, periodo }: { automacao: Automa
         {!a.ligada && <span className="block text-[11px] font-normal text-suave">desligada</span>}
       </th>
       <td className={td}>{MODOS[a.modo]}</td>
-      <td className={td}>{d.envios.length}</td>
+      <td className={td}>{f.enviadas}</td>
       <td className={td}>{f.responderam}</td>
       <td className={td}>{busca ? f.agendaram : "—"}</td>
       <td className={td}>{d.envios.length ? resultado : "—"}</td>
@@ -262,7 +267,7 @@ function DeQuemVoltou({
         <Cartao
           titulo={plano ? "Planos recuperados" : "Voltaram"}
           valor={plano ? rets.length : res.clientesAgendaram}
-          nota={chamados ? `${pct(res.clientesAgendaram, chamados)} dos ${plano ? "cobrados" : "chamados"}` : undefined}
+          nota={chamados ? `${pct(caminho.agendaram, caminho.enviadas)} dos ${plano ? "cobrados" : "chamados"}` : undefined}
         />
         <Cartao
           titulo={plano ? "Valor recuperado" : "Faturamento que voltou"}

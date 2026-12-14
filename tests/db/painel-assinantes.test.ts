@@ -3,8 +3,12 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { after, before, test } from "node:test";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { AUTOMACOES } from "../../lib/demo/barbearias.ts";
 import { addDias } from "../../lib/horarios.ts";
-import { addMeses, hojeDemo } from "../../lib/relogio.ts";
+import { addMeses, agoraDemo, hojeDemo } from "../../lib/relogio.ts";
+import { agendar } from "../../lib/servidor/agendar.ts";
+import { rodarAutomacoes } from "../../lib/servidor/automacoes.ts";
+import { carregarBarbearia } from "../../lib/servidor/carregar.ts";
 import {
   carregarAssinantes,
   criarAssinatura,
@@ -12,6 +16,8 @@ import {
   gravarPlano,
   pagarAssinatura,
 } from "../../lib/servidor/painel-assinantes.ts";
+import { carregarAutomacoes, carregarLista } from "../../lib/servidor/painel-clientes.ts";
+import { dadosResultados } from "../../lib/servidor/resultados.ts";
 import { admin, criarBarbeariaTeste, criarClientes, publico } from "./ajuda.ts";
 
 type Loja = Awaited<ReturnType<typeof criarBarbeariaTeste>>;
@@ -249,4 +255,48 @@ test("lista: uso do ciclo de hoje, situação e vencidos primeiro", async () => 
   );
   assert.equal(lista[0].venceEm, addMeses(inicio, 1));
   assert.deepEqual(await carregarAssinantes(dono, outra.barbeariaId, hoje), []);
+});
+
+test("plano vencido: marcar horário não encerra a cobrança, e pagar depois conta como recuperado", async () => {
+  const d = AUTOMACOES.find((a) => a.tipo === "plano_vencido")!;
+  const automacao = await db
+    .from("automacoes")
+    .upsert(
+      { barbearia_id: loja.barbeariaId, tipo: "plano_vencido", modo: "automatico", passos: d.passos, config: d.config },
+      { onConflict: "barbearia_id,tipo" },
+    );
+  assert.equal(automacao.error, null);
+  const [cliente] = await criarClientes(db, loja.barbeariaId, ["33955550001"]);
+  const assinaturaId = await unico(
+    db
+      .from("assinaturas")
+      .insert({ barbearia_id: loja.barbeariaId, cliente_id: cliente, plano_id: await planoId(), inicio: addMeses(hoje, -2), vence_em: addDias(hoje, -1) })
+      .select("id")
+      .single(),
+  );
+  const daCliente = async () =>
+    (await db.from("sequencias").select("estado, passo_feito").eq("cliente_id", cliente)).data;
+
+  await rodarAutomacoes(dono, loja.barbeariaId);
+  assert.deepEqual(await daCliente(), [{ estado: "na_sequencia", passo_feito: 1 }]);
+  const marcado = await agendar(db, {
+    barbeariaId: loja.barbeariaId,
+    barbeiroId: loja.barbeiroIds[1],
+    inicio: `${addDias(hoje, 9)}T10:00`,
+    servicoIds: [loja.servicoIds.corte],
+    cliente: { id: cliente },
+    origem: "cliente",
+  });
+  assert.ok(marcado.ok);
+  await rodarAutomacoes(dono, loja.barbeariaId);
+  assert.deepEqual(await daCliente(), [{ estado: "na_sequencia", passo_feito: 1 }]);
+  const b = (await carregarBarbearia(dono, { id: loja.barbeariaId }))!;
+  const cobranca = (await carregarAutomacoes(dono, b.id)).find((a) => a.tipo === "plano_vencido")!;
+  const lista = await carregarLista(dono, b, cobranca, "sequencia", 1);
+  assert.ok(lista.linhas.some((l) => l.clienteId === cliente && l.proximo));
+
+  assert.deepEqual(await pagarAssinatura(dono, barbearia, assinaturaId), { ok: true });
+  assert.deepEqual(await daCliente(), [{ estado: "pago", passo_feito: 1 }]);
+  const r = await dadosResultados(dono, b, "plano_vencido", "mes", agoraDemo(0));
+  assert.deepEqual(r.pagos.map((p) => p.clienteId), [cliente]);
 });

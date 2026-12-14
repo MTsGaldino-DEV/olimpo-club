@@ -379,18 +379,19 @@ export function gerarDemo(def: DefBarbearia, hoje: string, semente: number) {
   }
   if (temPlano) {
     assinar(20, 0, antes(36)); // venceu há poucos dias
-    // pagou com atraso no mês passado, depois do aviso
+    // pagou com atraso os dois últimos vencimentos, cada vez depois do aviso
     const venceu = antes(20);
     const inicio = addMeses(venceu, -2);
     const paga = assinar(21, 1, inicio, addMeses(venceu, 1));
     const plano = def.planos[1];
-    sequencia(
-      "plano_vencido",
-      clientes[21],
-      "pago",
-      [{ em: as10(venceu), passo: 1, campos: { plano: plano.nome, valor: brl(plano.preco), vencimento: ddmm(venceu), como_pagar: String(automacoes.find((a) => a.tipo === "plano_vencido")!.config.comoPagar) } }],
-      { referencia: paga.id, encerrada: addDias(venceu, 1) },
-    );
+    const comoPagar = String(automacoes.find((a) => a.tipo === "plano_vencido")!.config.comoPagar);
+    for (const vencimento of [addMeses(venceu, -1), venceu]) {
+      const campos = { plano: plano.nome, valor: brl(plano.preco), vencimento: ddmm(vencimento), como_pagar: comoPagar };
+      sequencia("plano_vencido", clientes[21], "pago", [{ em: as10(vencimento), passo: 1, campos }], {
+        referencia: paga.id,
+        encerrada: addDias(vencimento, 1),
+      });
+    }
     assinar(22, 1, antes(12));
     assinar(23, 0, antes(16));
     assinar(24, 1, antes(8));
@@ -406,8 +407,36 @@ export function gerarDemo(def: DefBarbearia, hoje: string, semente: number) {
   visitar(28, aberto(antes(2)), gosto(28), { status: "faltou" });
   visitar(30, aberto(antes(9)), gosto(30), { status: "faltou" });
 
-  // --- o grosso do movimento: os clientes da posição 40 em diante ---
-  const volume = clientes.map((_, i) => i).filter((i) => i >= 40);
+  // --- em cada um dos últimos 6 meses, um sumido e um aniversário que voltaram ---
+  // Posições 40–51, fora do rodízio dos dias passados: antes da mensagem, o cliente está mesmo parado.
+  for (let n = 0; n <= 5; n++) {
+    // no dia 1 o mês atual ainda não tem passado
+    if (n === 0 && hoje.endsWith("-01")) continue;
+    const mes = addMeses(hoje, -n).slice(0, 7);
+    const passado = (dia: string) => (dia < hoje ? dia : antes(1));
+    const noMes = (dia: number) => passado(`${mes}-${String(dia).padStart(2, "0")}`);
+
+    (["sumido", "aniversario"] as const).forEach((tipo, k) => {
+      const i = 40 + 2 * n + k;
+      // o mês atual pode ter poucos dias: uma mensagem só
+      const dias = tipo === "aniversario" ? [noMes(18)] : [5, 8, 15].slice(0, n === 0 ? 1 : 1 + (n % 3)).map(noMes);
+      const parou = aberto(addDias(dias[0], -40));
+      visitar(i, parou);
+      const marcouEm = passado(addDias(dias[dias.length - 1], 1));
+      const volta = visitar(i, aberto(addDias(marcouEm, 2), 1), gosto(i), { criadoEm: `${marcouEm}T15:00` })!;
+      for (let dia = addDias(volta.dia, 28); dia < hoje; dia = addDias(dia, 28)) visitar(i, aberto(dia));
+      if (tipo === "aniversario") clientes[i].nascimento = `${ANOS[i % ANOS.length]}${dias[0].slice(4)}`;
+      const envios = dias.map((dia, p) => ({
+        em: as10(dia),
+        passo: p + 1,
+        ...(tipo === "sumido" && { campos: camposSumido(i, parou, dia) }),
+      }));
+      sequencia(tipo, clientes[i], "voltou", envios, { encerrada: marcouEm, agendamento: volta.id });
+    });
+  }
+
+  // --- o grosso do movimento: os clientes da posição 52 em diante ---
+  const volume = clientes.map((_, i) => i).filter((i) => i >= 52);
   // meses antigos, ralos: uma visita por mês, para o ritmo de cada um não sair de um mês e meio só
   for (const i of volume) {
     const ultima = 46 + inteiro(30);
@@ -436,7 +465,7 @@ export function gerarDemo(def: DefBarbearia, hoje: string, semente: number) {
   // Os 45 dias anteriores ficam com 47% a 58%, para os números do mês parecerem com a semana que vem.
   for (let n = 45; n >= 1; n--) lotar(addDias(hoje, -n), 0.47, volume);
   // Hoje e os próximos 7 dias: 55% a 66%. A fila é grande o bastante para ninguém passar de 2 horários.
-  const comFuturo = [...volume, ...clientes.map((_, i) => i).filter((i) => i >= 12 && i < 40 && i !== 18)];
+  const comFuturo = [...volume, ...clientes.map((_, i) => i).filter((i) => i >= 12 && i < 52 && i !== 18)];
   vez = 0;
   for (let n = 0; n <= 7; n++) lotar(addDias(hoje, n), 0.55, comFuturo);
 

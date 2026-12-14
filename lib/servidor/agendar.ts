@@ -186,6 +186,7 @@ export async function agendar(db: SupabaseClient, p: PedidoAgendamento): Promise
 
 /**
  * Lembretes ficam de fora: há um por agendamento (`referencia_id`) e marcar de novo não encerra o anterior.
+ * Plano vencido também: a cobrança para quando pagam, cancelam o plano ou o cliente responde, não por marcar horário.
  * O agendamento já está gravado: falha aqui só vai para o log, senão o cliente tentaria de novo. */
 async function fecharSequencias(db: SupabaseClient, barbeariaId: string, clienteId: string, agendamentoId: string) {
   const abertas = await db
@@ -194,6 +195,7 @@ async function fecharSequencias(db: SupabaseClient, barbeariaId: string, cliente
     .eq("barbearia_id", barbeariaId)
     .eq("cliente_id", clienteId)
     .neq("automacoes.tipo", "lembrete")
+    .neq("automacoes.tipo", "plano_vencido")
     .in("estado", ["na_sequencia", "respondeu"]);
   if (abertas.error) return console.error("fecharSequencias:", abertas.error.message);
   for (const s of abertas.data) {
