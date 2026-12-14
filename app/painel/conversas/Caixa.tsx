@@ -36,7 +36,12 @@ export function Caixa({
 }) {
   return (
     <section aria-label="Caixa de entrada" className="flex w-[360px] shrink-0 flex-col border-r border-line bg-card">
-      <h1 className="px-4 pt-3.5 font-display text-lg font-extrabold">Conversas</h1>
+      <div className="flex items-center justify-between gap-2 px-4 pt-3.5">
+        <h1 className="font-display text-lg font-extrabold">Conversas</h1>
+        <Link href="/painel/agente" className="text-xs font-semibold text-[#3c5fd6]">
+          Configurar agente
+        </Link>
+      </div>
       <nav aria-label="Situação das conversas" className="flex gap-1.5 border-b border-line px-4 py-2.5">
         {ABAS.map(([valor, rotulo]) => (
           <Link

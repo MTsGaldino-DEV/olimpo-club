@@ -33,7 +33,9 @@ export function Menu({ temPlano, precisa }: { temPlano: boolean; precisa: number
   return (
     <nav aria-label="Menu do painel" className="flex w-[72px] shrink-0 flex-col items-center gap-1.5 border-r border-line bg-card py-3.5">
       {ITENS.filter(([href]) => temPlano || href !== "/painel/assinantes").map(([href, rotulo, Icone]) => {
-        const atual = href === "/painel" ? caminho === href : caminho.startsWith(href);
+        // Configurar agente fica dentro de Conversas
+        const onde = caminho === "/painel/agente" ? "/painel/conversas" : caminho;
+        const atual = href === "/painel" ? onde === href : onde.startsWith(href);
         const esperando = href === "/painel/conversas" ? precisa : 0;
         const nome = esperando ? `${rotulo}: ${esperando} ${esperando === 1 ? "precisa" : "precisam"} de você` : rotulo;
         return (

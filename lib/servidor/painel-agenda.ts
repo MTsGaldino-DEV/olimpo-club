@@ -18,7 +18,7 @@ export type PedidoEncaixe = {
 };
 export type ClienteAchado = { id: string; nome: string; whatsapp: string };
 
-const HORA = /^([01]\d|2[0-3]):[0-5]\d$/;
+export const HORA = /^([01]\d|2[0-3]):[0-5]\d$/;
 export const recusa = (mensagem: string): Resposta => ({ ok: false, mensagem });
 const invalido = (mensagem: string): Resultado => ({ ok: false, erro: "invalido", mensagem });
 const NAO_ENCONTRADO = "Agendamento não encontrado.";
