@@ -1,5 +1,10 @@
+import type { Metadata } from "next";
 import type { CSSProperties } from "react";
 import { barbeariaDoSlug } from "./barbearia";
+
+export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
+  return { title: (await barbeariaDoSlug((await params).slug)).nome };
+}
 
 export default async function AreaDoCliente({ children, params }: { children: React.ReactNode; params: Promise<{ slug: string }> }) {
   const { cor } = await barbeariaDoSlug((await params).slug);

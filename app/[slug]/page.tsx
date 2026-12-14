@@ -50,7 +50,7 @@ export default async function Biolink({ params }: { params: Promise<{ slug: stri
       {links.length > 0 && (
         <ul className="mt-5 flex flex-wrap justify-center gap-x-5 gap-y-2 text-[13px] text-mute">
           {links.map((l) => (
-            <li key={l.url}>
+            <li key={l.rotulo + l.url}>
               <a href={l.url} target="_blank" rel="noopener noreferrer" className="underline underline-offset-4">
                 {l.rotulo}
               </a>
