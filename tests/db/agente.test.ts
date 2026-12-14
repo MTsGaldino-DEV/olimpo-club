@@ -1,7 +1,9 @@
 // Agente com um modelo de mentira sobre o banco local: ferramentas, estado da conversa e o que o cliente recebe.
 import assert from "node:assert/strict";
 import { after, before, beforeEach, test } from "node:test";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { criarAgente } from "../../lib/agente/conversar.ts";
+import { ferramentas } from "../../lib/agente/ferramentas.ts";
 import type { Chamada, Modelo, MsgModelo } from "../../lib/agente/modelo.ts";
 import { addDias } from "../../lib/horarios.ts";
 import { hojeDemo, paraBanco } from "../../lib/relogio.ts";
@@ -289,6 +291,66 @@ test("passar para o barbeiro, resposta vazia, resposta grande demais e erro do m
     assert.deepEqual(await conversa(conversaId), { estado: "precisa_voce", motivo });
     assert.deepEqual((await respostas(conversaId)).map((m) => m.texto), textos);
   }
+});
+
+test("marcou e a resposta não saiu: o cliente fica sabendo do horário antes do aviso, e o dono também", async () => {
+  const marca = chama("marcar", {
+    barbeiroId: loja.barbeiroIds[0],
+    inicio: `${diaTeste()}T10:00`,
+    servicoIds: [loja.servicoIds.corte],
+  });
+  const estoura: Passo = () => {
+    throw new Error("sem rede");
+  };
+  const casos: [Passo, string][] = [
+    [estoura, "Erro do modelo"],
+    [diz(""), "O agente não respondeu"],
+  ];
+  for (const [fim, motivo] of casos) {
+    for (const tabela of ["conversas", "agendamentos"])
+      assert.equal((await db.from(tabela).delete().eq("barbearia_id", loja.barbeariaId)).error, null);
+    const f = falso(marca, fim);
+    const { conversaId } = await receber(SUMIDO, "pode marcar", f.modelo);
+    assert.equal((await agendamentos()).length, 1);
+    const linha = f.resultados[0];
+    assert.match(linha, /^Marcado: .+ 10:00 com Barbeiro A/);
+    assert.deepEqual((await respostas(conversaId)).map((m) => m.texto), [linha, AVISO]);
+    assert.deepEqual(await conversa(conversaId), { estado: "precisa_voce", motivo: `${motivo} · ${linha}` });
+  }
+});
+
+test("leitura que falha depois de gravar não vira erro: o modelo não repete a marcação", async () => {
+  const conversaId = await inserir("conversas", { barbearia_id: loja.barbeariaId, whatsapp: SUMIDO, cliente_id: sumido });
+  // a config só é lida para montar o resumo, depois que o horário já está gravado
+  const semConfig = {
+    from(tabela: string) {
+      const consulta = db.from(tabela);
+      const select = consulta.select.bind(consulta);
+      consulta.select = ((colunas: string) => {
+        if (colunas === "agente") throw new Error("leitura falhou");
+        return select(colunas);
+      }) as typeof consulta.select;
+      return consulta;
+    },
+  } as unknown as SupabaseClient;
+  const feitas: string[] = [];
+  const marca = ferramentas({
+    db: semConfig,
+    barbeariaId: loja.barbeariaId,
+    conversaId,
+    clienteId: sumido,
+    whatsapp: SUMIDO,
+    agora: `${hoje}T00:00`,
+    feitas,
+  }).find((f) => f.nome === "marcar")!;
+  const resultado = await marca.executar({
+    barbeiroId: loja.barbeiroIds[0],
+    inicio: `${diaTeste()}T10:00`,
+    servicoIds: [loja.servicoIds.corte],
+  });
+  assert.match(resultado, /^Marcado: \S+ \d\d\/\d\d 10:00\.$/);
+  assert.deepEqual(feitas, [resultado]);
+  assert.equal((await agendamentos()).length, 1);
 });
 
 test("fora do horário do agente: não chama o modelo nem escreve ao cliente", async () => {

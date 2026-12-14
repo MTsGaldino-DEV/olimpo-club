@@ -119,21 +119,29 @@ export function criarAgente(modelo: Modelo): Agente {
       ]);
       const cliente = await contextoDoCliente(db, barbearia!, whatsapp, catalogo.barbeiros, agora);
       const { fixo, variavel } = instrucoes(barbearia!, cfg, cliente?.contexto ?? null, catalogo, agora);
+      const feitas: string[] = [];
       const r = await rodarAgente(
         modelo,
         `${fixo}\n\n${variavel}`,
         await historico(db, barbeariaId, conversaId),
-        ferramentas({ db, barbeariaId, conversaId, clienteId: cliente?.id ?? null, whatsapp, agora }),
+        ferramentas({ db, barbeariaId, conversaId, clienteId: cliente?.id ?? null, whatsapp, agora, feitas }),
       );
 
       if ((await lerConversa()).estado !== "agente") return;
       const texto = r.texto.trim();
       let motivo = r.passou ? (r.motivo ?? "O agente pediu ajuda") : texto ? undefined : "O agente não respondeu";
+      let entregue = false;
       if (texto) {
         const enviado = await enviar(texto);
+        entregue = enviado.ok;
         if (!enviado.ok) motivo ??= `A resposta do agente não foi enviada: ${enviado.mensagem}`;
       }
-      if (motivo && (await passar(motivo))) await enviar(AVISO);
+      if (!motivo) return;
+      // sem resposta entregue, o que já foi gravado vai nas linhas das ferramentas, para o cliente e para o dono
+      const semSaber = entregue ? [] : feitas;
+      if (!(await passar([motivo, semSaber.join(" ")].filter(Boolean).join(" · ")))) return;
+      for (const linha of semSaber) await enviar(linha);
+      await enviar(AVISO);
     },
   };
 }

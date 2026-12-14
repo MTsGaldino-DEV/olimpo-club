@@ -18,6 +18,8 @@ export type Contexto = {
   clienteId: string | null;
   whatsapp: string;
   agora: string;
+  /** Uma linha por escrita que deu certo, para o cliente saber dela se a resposta do modelo não sair. */
+  feitas: string[];
 };
 
 export async function carregarConfig(db: SupabaseClient, barbeariaId: string): Promise<ConfigAgente> {
@@ -38,7 +40,7 @@ const lista = (description: string) => ({ type: "array", items: { type: "string"
 
 type Proximo = Awaited<ReturnType<typeof carregarProximos>>[number];
 
-export function ferramentas({ db, barbeariaId, conversaId, whatsapp, agora }: Contexto): Ferramenta[] {
+export function ferramentas({ db, barbeariaId, conversaId, whatsapp, agora, feitas }: Contexto): Ferramenta[] {
   const hoje = agora.slice(0, 10);
   const barbearia = async () => (await carregarBarbearia(db, { id: barbeariaId }))!;
   /** Horários futuros do cliente desta conversa. */
@@ -51,11 +53,20 @@ export function ferramentas({ db, barbeariaId, conversaId, whatsapp, agora }: Co
     return `${diaCurto(a.inicio.slice(0, 10))} ${a.inicio.slice(11)} com ${a.barbeiro}, ${a.servicos.join(" + ")}${preco}${plano}.`;
   }
 
+  const registrar = (linha: string) => (feitas.push(linha), linha);
+
   async function feito(verbo: string, r: Resultado): Promise<string> {
     if (!r.ok) return `Erro: ${r.mensagem}`;
-    const { id, uso, aviso } = r.agendamento;
-    const a = (await meus()).find((x) => x.id === id)!;
-    return `${verbo}: ${await resumo(a, uso)}${aviso ? ` Aviso: ${aviso}.` : ""}`;
+    const { id, inicio, uso, aviso } = r.agendamento;
+    let detalhe: string;
+    try {
+      detalhe = await resumo((await meus()).find((x) => x.id === id)!, uso);
+    } catch (e) {
+      // o horário já está gravado: responder "erro" faria o modelo marcar de novo
+      console.error("resumo do agendamento:", e);
+      detalhe = `${diaCurto(inicio.slice(0, 10))} ${inicio.slice(11)}.`;
+    }
+    return registrar(`${verbo}: ${detalhe}${aviso ? ` Aviso: ${aviso}.` : ""}`);
   }
 
   /** Quem escreve confere antes se o dono não assumiu a conversa. */
@@ -154,7 +165,7 @@ export function ferramentas({ db, barbeariaId, conversaId, whatsapp, agora }: Co
         if (!a) return NAO_ENCONTRADO;
         const antes = await resumo(a);
         const r = await cancelar(db, { barbeariaId, agendamentoId: a.id, whatsapp });
-        return r.ok ? `Cancelado: ${antes}` : NAO_ENCONTRADO;
+        return r.ok ? registrar(`Cancelado: ${antes}`) : NAO_ENCONTRADO;
       }),
     },
     {
