@@ -23,7 +23,7 @@ export async function carregarAgenda(
       .order("inicio")
       .order("id");
   const [agendamentos, bloqueios, servicos] = await Promise.all([
-    noPeriodo("agendamentos", "id, barbeiro_id, inicio, fim, status, origem, usou_plano, servico_ids, clientes(nome)"),
+    noPeriodo("agendamentos", "id, barbeiro_id, inicio, fim, status, origem, usou_plano, servico_ids, total, clientes(nome, whatsapp)"),
     noPeriodo("bloqueios", "id, barbeiro_id, inicio, fim, motivo"),
     // inclui os desativados: horário antigo continua com nome de serviço
     db.from("servicos").select("id, nome").eq("barbearia_id", barbeariaId),
@@ -35,7 +35,8 @@ export async function carregarAgenda(
     origem: Agendamento["origem"];
     usou_plano: boolean;
     servico_ids: string[];
-    clientes: { nome: string };
+    total: number;
+    clientes: { nome: string; whatsapp: string };
   };
   return {
     agendamentos: ((dados(agendamentos) ?? []) as unknown as Marcado[]).map((a) => ({
@@ -47,6 +48,8 @@ export async function carregarAgenda(
       origem: a.origem,
       usouPlano: a.usou_plano,
       cliente: a.clientes.nome,
+      whatsapp: a.clientes.whatsapp,
+      total: Number(a.total),
       servicos: a.servico_ids.map((id) => nome.get(id) ?? "Serviço"),
     })),
     bloqueios: ((dados(bloqueios) ?? []) as unknown as (Linha & { motivo: string })[]).map((b) => ({

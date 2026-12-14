@@ -6,7 +6,9 @@ import { addDias } from "@/lib/horarios";
 import { carregarAgenda } from "@/lib/servidor/agenda";
 import { carregarCatalogo } from "@/lib/servidor/carregar";
 import { barbeariaDoDono } from "@/lib/servidor/painel";
+import { Bloquear } from "./agenda/Bloquear";
 import { Dia } from "./agenda/Dia";
+import { Encaixar } from "./agenda/Encaixar";
 import { Lateral } from "./agenda/Lateral";
 import { Lista } from "./agenda/Lista";
 import { Semana } from "./agenda/Semana";
@@ -17,7 +19,7 @@ const seta = "rounded-md p-1 text-suave hover:bg-bg";
 export default async function Agenda({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const { db, barbearia, agora } = await barbeariaDoDono();
   const hoje = agora.slice(0, 10);
-  const { barbeiros } = await carregarCatalogo(db, barbearia.id);
+  const { barbeiros, servicos } = await carregarCatalogo(db, barbearia.id);
   const ids = barbeiros.map((b) => b.id);
   const filtro = lerFiltro(await searchParams, hoje, ids);
   const semana = semanaDe(filtro.dia);
@@ -30,6 +32,8 @@ export default async function Agenda({ searchParams }: { searchParams: Promise<R
   const contagem = Object.fromEntries(
     ids.map((id) => [id, agendamentos.filter((a) => a.barbeiroId === id && a.status !== "cancelado").length]),
   );
+  // os diálogos abrem no dia que está na tela; dia passado vira hoje
+  const diaNovo = filtro.dia < hoje ? hoje : filtro.dia;
   const visiveis = barbeiros.filter((b) => filtro.barbeiros.includes(b.id));
   const dados = { barbeiros: visiveis, agendamentos, bloqueios, expediente: barbearia.expediente, agora };
 
@@ -75,6 +79,8 @@ export default async function Agenda({ searchParams }: { searchParams: Promise<R
               </Link>
             ))}
           </nav>
+          <Bloquear barbeiros={barbeiros} dia={diaNovo} hoje={hoje} />
+          <Encaixar barbeiros={barbeiros} servicos={servicos} dia={diaNovo} hoje={hoje} />
         </div>
 
         {filtro.visao === "lista" ? (

@@ -104,6 +104,7 @@ export function Grade({ colunas, agendamentos, bloqueios, expediente, agora }: O
                   key={a.id}
                   agendamento={a}
                   barbeiro={pistas[i]}
+                  passou={a.inicio <= agora}
                   style={{ top: px(p.topo) + 1, height: px(p.altura) - 2, ...lado(i, pistas.length) }}
                 />
               );

@@ -15,7 +15,9 @@ export type Agendamento = {
   origem: keyof typeof ORIGENS;
   usouPlano: boolean;
   cliente: string;
+  whatsapp: string;
   servicos: string[];
+  total: number;
 };
 /** `barbeiroId` nulo: todos */
 export type Bloqueio = { id: string; barbeiroId: string | null; inicio: string; fim: string; motivo: string };

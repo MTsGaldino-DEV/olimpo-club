@@ -76,6 +76,8 @@ test("a agenda traz só o período, em hora de Brasília, com nomes", async () =
       origem: "encaixe",
       usouPlano: false,
       cliente: "Cliente 1",
+      whatsapp: "33911110001",
+      total: 50,
       servicos: ["Corte", "Barba"],
     },
   ]);
