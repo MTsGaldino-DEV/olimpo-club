@@ -1,0 +1,38 @@
+@import "tailwindcss";
+
+/*
+  Duas paletas: painel (tema claro) e área do cliente (escura, com a cor da barbearia em --accent).
+*/
+@theme inline {
+  --font-sans: var(--font-inter);
+  --font-display: var(--font-bricolage);
+
+  /* área do cliente */
+  --color-ink: #0d0d0f;
+  --color-ink-2: #17171a;
+  --color-ink-3: #222226;
+  --color-paper: #f4f1ea;
+  --color-mute: #8d8a85;
+  --color-ok: #5fc48a;
+  --color-accent: var(--accent);
+
+  /* painel */
+  --color-bg: #f5f6f8;
+  --color-card: #fff;
+  --color-line: #e7e9ee;
+  --color-text: #1d2230;
+  --color-brand: #c8902a;
+  --color-blue: #4f7cf3;
+  --color-red: #e5484d;
+}
+
+:root {
+  --accent: #c8902a;
+}
+
+@layer base {
+  html {
+    @apply font-sans;
+    -webkit-text-size-adjust: 100%;
+  }
+}
