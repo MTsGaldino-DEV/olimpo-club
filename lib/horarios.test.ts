@@ -1,0 +1,68 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import {
+  horariosLivres,
+  folgaApos,
+  proximoLivre,
+  livresQualquerUm,
+  fracaoLivre,
+  limparWhatsapp,
+  addDias,
+  diaSemana,
+} from "./horarios.ts";
+import type { Expediente, Ocupado } from "./tipos.ts";
+
+const aberto: [number, number] = [480, 600]; // 08:00–10:00
+const exp: Expediente = { 0: null, 1: aberto, 2: aberto, 3: aberto, 4: aberto, 5: aberto, 6: aberto };
+const ag = (barbeiroId: string, inicio: string, min = 30): Ocupado => ({ barbeiroId, inicio, min });
+const ontem = "2026-12-13T10:00";
+
+test("datas", () => {
+  assert.equal(diaSemana("2026-12-13"), 0);
+  assert.equal(addDias("2026-12-31", 1), "2027-01-01");
+  assert.equal(addDias("2026-03-01", -1), "2026-02-28");
+});
+
+test("domingo fechado", () => assert.deepEqual(horariosLivres(exp, [], "a", "2026-12-13", 30, "2026-12-12T00:00"), []));
+
+test("dia livre", () =>
+  assert.deepEqual(horariosLivres(exp, [], "a", "2026-12-14", 30, ontem), ["08:00", "08:30", "09:00", "09:30"]));
+
+test("serviço longo cabe até fechar", () =>
+  assert.deepEqual(horariosLivres(exp, [], "a", "2026-12-14", 60, ontem), ["08:00", "08:30", "09:00"]));
+
+test("ocupado bloqueia só o barbeiro", () => {
+  const ocup = [ag("a", "2026-12-14T09:00")];
+  assert.deepEqual(horariosLivres(exp, ocup, "a", "2026-12-14", 60, ontem), ["08:00"]);
+  assert.deepEqual(horariosLivres(exp, ocup, "b", "2026-12-14", 60, ontem), ["08:00", "08:30", "09:00"]);
+});
+
+test("hoje só depois de agora", () =>
+  assert.deepEqual(horariosLivres(exp, [], "a", "2026-12-14", 30, "2026-12-14T08:40"), ["09:00", "09:30"]));
+
+test("whatsapp", () => {
+  assert.equal(limparWhatsapp("(33) 99986-8133"), "33999868133");
+  assert.equal(limparWhatsapp("+55 33 99986-8133"), "33999868133");
+  assert.equal(limparWhatsapp("(33) 3271-0000"), "3332710000");
+  assert.equal(limparWhatsapp("123"), null);
+});
+
+test("folga até o próximo ocupado ou o fechamento", () => {
+  const ocup = [ag("a", "2026-12-14T09:00")];
+  assert.equal(folgaApos(exp, ocup, "a", "2026-12-14", "08:00"), 60);
+  assert.equal(folgaApos(exp, ocup, "a", "2026-12-14", "09:30"), 30);
+  assert.equal(folgaApos(exp, [], "b", "2026-12-14", "08:00"), 120);
+});
+
+test("próximo livre pula o dia fechado", () =>
+  assert.deepEqual(proximoLivre(exp, [], "a", "2026-12-12T09:40"), { dia: "2026-12-14", hora: "08:00" }));
+
+test("qualquer um junta os barbeiros", () => {
+  const ocup = [ag("a", "2026-12-14T08:00", 120)];
+  assert.deepEqual(livresQualquerUm(exp, ocup, ["a", "b"], "2026-12-14", 30, ontem)[0], { hora: "08:00", barbeiroIds: ["b"] });
+});
+
+test("fração livre do dia", () => {
+  assert.equal(fracaoLivre(exp, [ag("a", "2026-12-14T08:00", 60)], ["a", "b"], "2026-12-14", ontem), 0.75);
+  assert.equal(fracaoLivre(exp, [], ["a"], "2026-12-13", ontem), 0);
+});
