@@ -14,8 +14,8 @@ export const CAMPOS: Record<TipoAutomacao, string[]> = {
 };
 
 // `\b` do JavaScript não trata letra acentuada como letra: o limite de palavra sai de lookarounds Unicode.
-const PARAR = /(?<![\p{L}\p{N}_])(?:parar|pare|sair|stop|n[ãa]o quero mais)(?![\p{L}\p{N}_])/iu;
-export const pediuParar = (texto: string): boolean => PARAR.test(texto);
+const PARAR = /(?<![\p{L}\p{N}_])(?:parar|pare|sair|stop|n[ãa]o\s+quero\s+mais)(?![\p{L}\p{N}_])/iu;
+export const pediuParar = (texto: string): boolean => PARAR.test(texto.normalize("NFC"));
 
 /** Texto livre só até 24 horas (inclusive) depois da última mensagem do cliente. */
 export function janelaAberta(ultimaDoCliente: string | null, agora: string): boolean {

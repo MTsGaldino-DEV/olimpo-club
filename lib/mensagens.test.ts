@@ -27,3 +27,8 @@ test("campos de cada modelo", () => {
   assert.deepEqual(CAMPOS.sumido, ["nome", "barbeiro", "ultimo_servico", "dias_sem_vir", "horario_1", "horario_2", "mimo", "validade", "link"]);
   assert.deepEqual(CAMPOS.aniversario, ["nome", "barbeiro", "mimo", "validade", "link"]);
 });
+test("pedido para parar: espaço especial e acento decomposto", () => {
+  assert.equal(pediuParar("não\u00a0quero\u00a0mais"), true); // espaço sem quebra
+  assert.equal(pediuParar("nao   quero\tmais"), true);
+  assert.equal(pediuParar("na\u0303o quero mais"), true); // "ã" decomposto (NFD)
+});

@@ -16,3 +16,14 @@ test("fim cruza a meia-noite e o texto é escapado", () => {
   assert.match(t, /SUMMARY:Corte\\, barba\\; fim\r\n/);
   assert.match(t, /LOCATION:Rua A\\, 10\r\n/);
 });
+test("UID usa o id do agendamento quando informado", () => {
+  const base = { titulo: "Corte", inicio: "2026-12-15T11:00", min: 60, local: "Barbearia" };
+  assert.match(ics({ ...base, id: "abc-123" }), /\r\nUID:abc-123@olimpo-club\r\n/);
+  assert.match(ics(base), /\r\nUID:20261215T110000-60@olimpo-club\r\n/);
+});
+test("VTIMEZONE de America/Sao_Paulo antes do evento", () => {
+  const t = ics({ titulo: "Corte", inicio: "2026-12-15T11:00", min: 60, local: "Barbearia" });
+  const tz = "BEGIN:VTIMEZONE\r\nTZID:America/Sao_Paulo\r\nBEGIN:STANDARD\r\nDTSTART:19700101T000000\r\nTZOFFSETFROM:-0300\r\nTZOFFSETTO:-0300\r\nTZNAME:-03\r\nEND:STANDARD\r\nEND:VTIMEZONE\r\n";
+  assert.ok(t.includes(tz));
+  assert.ok(t.indexOf("END:VTIMEZONE") < t.indexOf("BEGIN:VEVENT"));
+});
