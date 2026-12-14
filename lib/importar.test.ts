@@ -40,6 +40,18 @@ test("sem cabeçalho: nome, whatsapp, nascimento; vírgula no nome não troca o 
   ]);
 });
 
+test("o separador vem da primeira linha: vírgulas de outra coluna não o trocam", () => {
+  const r = lerClientes(
+    "\nnome;whatsapp;endereco\nAna;33999990004;Rua A, 10, Centro, Ipatinga, MG\nBia;33999990005;Rua B, 20, Iguaçu, Ipatinga, MG",
+    HOJE,
+  );
+  assert.deepEqual(r.invalidos, []);
+  assert.deepEqual(r.validos, [
+    { nome: "Ana", whatsapp: "33999990004", nascimento: null },
+    { nome: "Bia", whatsapp: "33999990005", nascimento: null },
+  ]);
+});
+
 test("linhas inválidas levam o número da linha no arquivo; número repetido entra uma vez", () => {
   const r = lerClientes(
     [

@@ -57,11 +57,12 @@ const NUMERO = ["whatsapp", "telefone", "celular"];
 
 /** `linha` conta do começo do arquivo; `linhas` é quantas têm dados (sem o cabeçalho e as vazias). */
 export function lerClientes(texto: string, hoje = hojeDemo(0)): { validos: ClienteLido[]; invalidos: Invalido[]; linhas: number } {
-  const semAspas = texto.replace(/"[^"\r\n]*"/g, "");
-  const separador = semAspas.split(";").length >= semAspas.split(",").length ? ";" : ",";
+  const cruas = texto.split(/\r\n|\r|\n/);
+  // vale a primeira linha, fora das aspas: nas outras, um endereço cheio de vírgulas enganaria
+  const primeira = cruas.map((l) => l.replace(/"[^"]*"/g, "")).find((l) => l.trim());
+  const separador = primeira?.includes(";") ? ";" : ",";
   // ponytail: campo entre aspas não quebra linha; assim uma aspa solta estraga só a própria linha
-  const lidas = texto
-    .split(/\r\n|\r|\n/)
+  const lidas = cruas
     .map((l, i) => ({ linha: i + 1, c: celulas(l, separador) }))
     .filter((l) => l.c.some(Boolean));
 
