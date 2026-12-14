@@ -32,4 +32,4 @@ export async function proxy(request: NextRequest) {
   return destino;
 }
 
-export const config = { matcher: "/painel/:path*" };
+export const config = { matcher: ["/painel/:path*", "/admin/:path*"] };

@@ -3,13 +3,13 @@
 import { useRef, useState } from "react";
 import { botaoEscuro, campo } from "../agenda/Dialogo";
 
-export function CopiarLink({ link }: { link: string }) {
+export function CopiarLink({ link, rotulo = "Link de agendamento" }: { link: string; rotulo?: string }) {
   const entrada = useRef<HTMLInputElement>(null);
   const [recado, setRecado] = useState("");
   return (
     <>
       <div className="flex items-center gap-2">
-        <input ref={entrada} readOnly value={link} aria-label="Link de agendamento" className={`${campo} mt-0! flex-1`} />
+        <input ref={entrada} readOnly value={link} aria-label={rotulo} className={`${campo} mt-0! flex-1`} />
         <button
           type="button"
           className={botaoEscuro}
@@ -20,7 +20,7 @@ export function CopiarLink({ link }: { link: string }) {
             } catch {
               // sem https fora do localhost o navegador não deixa copiar
               entrada.current?.select();
-              setRecado("Não deu para copiar. O link está selecionado: use Ctrl+C.");
+              setRecado("Não deu para copiar. O texto está selecionado: use Ctrl+C.");
             }
           }}
         >

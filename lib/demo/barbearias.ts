@@ -31,7 +31,7 @@ export type DefBarbearia = {
 /** Endereço fictício dos links de agendamento nas mensagens. */
 export const ORIGEM = "demo.olimpo.club";
 
-const logo = (iniciais: string, cor: string) =>
+export const logo = (iniciais: string, cor: string) =>
   `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><circle cx="32" cy="32" r="32" fill="${cor}"/><text x="32" y="33" font-family="'Bricolage Grotesque',sans-serif" font-size="24" font-weight="800" text-anchor="middle" dominant-baseline="central" fill="#0d0d0f">${iniciais}</text></svg>`;
 
 const semana = (dias: number[], abre: number, fecha: number): Expediente =>
