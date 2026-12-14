@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { admin, criarBarbeariaTeste, criarClientes } from "./ajuda.ts";
+import { agendar } from "../../lib/servidor/agendar.ts";
+import { admin, criarBarbeariaTeste, criarClientes, diaTeste } from "./ajuda.ts";
 
 const db = admin();
 
@@ -70,6 +71,22 @@ test("depois de cancelar o primeiro, o mesmo horário entra", async () => {
     const u = await db.from("agendamentos").update({ status: "cancelado" }).eq("id", a.data!.id);
     assert.equal(u.error, null);
     assert.equal((await db.from("agendamentos").insert(linha(t, c2))).error, null);
+  } finally {
+    await t.limpar();
+  }
+});
+
+test("agendar(): dois clientes no mesmo horário", async () => {
+  const t = await criarBarbeariaTeste(db);
+  try {
+    const pedido = (w: string) =>
+      agendar(db, {
+        barbeariaId: t.barbeariaId, barbeiroId: t.barbeiroIds[0], inicio: `${diaTeste()}T10:00`,
+        servicoIds: [t.servicoIds.corte], cliente: { whatsapp: w, nome: "Cliente teste" }, origem: "cliente",
+      });
+    const r = await Promise.all([pedido("33911110001"), pedido("33911110002")]);
+    assert.equal(r.filter((x) => x.ok).length, 1);
+    assert.deepEqual(r.find((x) => !x.ok), { ok: false, erro: "ocupado", mensagem: "Esse horário acabou de ser ocupado. Escolha outro." });
   } finally {
     await t.limpar();
   }

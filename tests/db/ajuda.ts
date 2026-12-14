@@ -1,6 +1,11 @@
 import { execSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { addDias } from "../../lib/horarios.ts";
+import { hojeDemo } from "../../lib/relogio.ts";
+
+/** A barbearia de teste abre todos os dias e não tem deslocamento: daqui a 7 dias sempre serve. */
+export const diaTeste = () => addDias(hojeDemo(0), 7);
 
 // Lê URL e chaves do Supabase local (nunca do .env, que tem as chaves da nuvem).
 export function local(): { url: string; secret: string; publishable: string } {
