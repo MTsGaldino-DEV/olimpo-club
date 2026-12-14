@@ -105,7 +105,8 @@ test("o dono simula dias e reinicia a própria barbearia, sem tocar em outra", a
 test("o dono não simula nem reinicia a barbearia alheia", async () => {
   const antes = await linhas(outra.barbeariaId);
   await assert.rejects(simularProximoDia(comoA, outra.barbeariaId));
-  await assert.rejects(resetarBarbearia(comoA, outra.barbeariaId));
+  // "barbearias: ...": a RLS nem deixa ler; sem a regex, o "não é da demonstração" também passaria
+  await assert.rejects(resetarBarbearia(comoA, outra.barbeariaId), /barbearias:/);
   assert.deepEqual(await linhas(outra.barbeariaId), antes);
   assert.deepEqual(await loja(outra.barbeariaId), { nome: "Barbearia de teste", deslocamento_dias: 3 });
 });

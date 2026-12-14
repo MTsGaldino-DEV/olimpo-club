@@ -40,7 +40,7 @@ export function BarraDemo({ hoje, deslocamento }: { hoje: string; deslocamento: 
           <p className="mr-1" aria-live="polite">
             Hoje na demo: <b>{hoje}</b>
             {deslocamento > 0 && (
-              <span className="ml-1.5 text-[#5b6272]">
+              <span className="ml-1.5 text-suave">
                 +{deslocamento} {deslocamento === 1 ? "dia" : "dias"}
               </span>
             )}

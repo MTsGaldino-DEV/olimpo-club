@@ -26,7 +26,7 @@ const ITENS: [href: string, rotulo: string, Icone: LucideIcon][] = [
 ];
 
 const item = "flex w-16 flex-col items-center gap-1 rounded-xl py-2 text-[10px] font-semibold";
-const apagado = "text-[#5b6272] hover:bg-bg";
+const apagado = "text-suave hover:bg-bg";
 
 export function Menu({ temPlano }: { temPlano: boolean }) {
   const caminho = usePathname();
