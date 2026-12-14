@@ -1,13 +1,13 @@
 // Agendar, remarcar e cancelar, com toda a validação no servidor. Quem chama pode mandar qualquer id:
 // barbeiro e serviços saem do catálogo da barbearia; cliente e agendamento são buscados com barbearia_id.
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { addDias, horariosLivres, limparWhatsapp, livresQualquerUm } from "../horarios.ts";
+import { addDias, diaValido, horariosLivres, limparWhatsapp, livresQualquerUm } from "../horarios.ts";
 import { aplicarPlano, cicloInicio } from "../plano.ts";
 import { agoraDemo, doBanco, paraBanco } from "../relogio.ts";
 import { aoEvento, type EstadoSeq } from "../sequencia.ts";
 import { pedidoValido, somar } from "../servicos.ts";
 import type { Expediente, Ocupado, Servico } from "../tipos.ts";
-import { acharCliente, carregarBarbearia, carregarCatalogo, carregarOcupacao, dados, planoDoCliente } from "./carregar.ts";
+import { achado, acharCliente, carregarBarbearia, carregarCatalogo, carregarOcupacao, dados, planoDoCliente } from "./carregar.ts";
 
 export type PedidoAgendamento = {
   barbeariaId: string;
@@ -27,8 +27,6 @@ const invalido = (mensagem: string): Resultado => ({ ok: false, erro: "invalido"
 const OCUPADO: Resultado = { ok: false, erro: "ocupado", mensagem: "Esse horário acabou de ser ocupado. Escolha outro." };
 const NAO_ENCONTRADO = "Agendamento não encontrado.";
 
-/** `addDias(dia, 0)` devolve outro texto quando o dia não existe (31/02, mês 13). */
-const diaValido = (dia: string) => /^\d{4}-\d{2}-\d{2}$/.test(dia) && addDias(dia, 0) === dia;
 const inicioValido = (inicio: string) => /^.{10}T([01]\d|2[0-3]):[0-5]\d$/.test(inicio) && diaValido(inicio.slice(0, 10));
 
 function erroDoPrazo(inicio: string, agora: string): Resultado | null {
@@ -93,7 +91,7 @@ export async function agendar(db: SupabaseClient, p: PedidoAgendamento): Promise
   let numero = "";
   const novos: { nome?: string; nascimento?: string; lembretes?: boolean } = {};
   if ("id" in p.cliente) {
-    const c = dados(
+    const c = achado(
       await db.from("clientes").select("id").eq("barbearia_id", barbearia.id).eq("id", p.cliente.id).maybeSingle(),
     );
     if (!c) return invalido("Cliente não encontrado.");
@@ -102,7 +100,8 @@ export async function agendar(db: SupabaseClient, p: PedidoAgendamento): Promise
     const limpo = limparWhatsapp(p.cliente.whatsapp);
     if (!limpo) return invalido("WhatsApp inválido.");
     numero = limpo;
-    clienteId = (await acharCliente(db, barbearia.id, numero))?.id ?? null;
+    const existente = await acharCliente(db, barbearia.id, numero);
+    clienteId = existente?.id ?? null;
     const nome = p.cliente.nome?.trim();
     if (nome || !clienteId) {
       if (!nome || nome.length < 2 || nome.length > 60) return invalido("Informe o nome, com 2 a 60 caracteres.");
@@ -114,7 +113,16 @@ export async function agendar(db: SupabaseClient, p: PedidoAgendamento): Promise
         return invalido("Data de nascimento inválida.");
       novos.nascimento = nascimento;
     }
-    if (p.cliente.lembretes !== undefined) novos.lembretes = p.cliente.lembretes;
+    const { lembretes } = p.cliente;
+    if (lembretes !== undefined) {
+      if (typeof lembretes !== "boolean") return invalido("Escolha de lembretes inválida.");
+      novos.lembretes = lembretes;
+    }
+    // pedido público com o número de outra pessoa não reescreve os dados dela
+    if (p.origem === "cliente") {
+      if (existente?.nome.trim()) delete novos.nome;
+      if (existente?.nascimento) delete novos.nascimento;
+    }
   }
 
   const { min } = somar(p.servicoIds, servicos);
@@ -206,7 +214,7 @@ async function acharMarcado(
 ) {
   const barbearia = await carregarBarbearia(db, { id: p.barbeariaId });
   if (!barbearia) return null;
-  const ag = dados(
+  const ag = achado(
     await db
       .from("agendamentos")
       .select("id, barbeiro_id, cliente_id, inicio, fim, total, servico_ids")
@@ -229,9 +237,9 @@ export async function remarcar(
   p: { barbeariaId: string; agendamentoId: string; whatsapp?: string; inicio: string; barbeiroId?: string },
 ): Promise<Resultado> {
   if (!inicioValido(p.inicio)) return invalido("Horário inválido.");
-  const achado = await acharMarcado(db, p);
-  if (!achado) return invalido(NAO_ENCONTRADO);
-  const { barbearia, ag, agora } = achado;
+  const marcado = await acharMarcado(db, p);
+  if (!marcado) return invalido(NAO_ENCONTRADO);
+  const { barbearia, ag, agora } = marcado;
   const foraDoPrazo = erroDoPrazo(p.inicio, agora);
   if (foraDoPrazo) return foraDoPrazo;
 
@@ -294,14 +302,16 @@ export async function cancelar(
   db: SupabaseClient,
   p: { barbeariaId: string; agendamentoId: string; whatsapp?: string },
 ): Promise<{ ok: boolean; mensagem?: string }> {
-  const achado = await acharMarcado(db, p);
-  if (!achado) return { ok: false, mensagem: NAO_ENCONTRADO };
-  dados(
+  const marcado = await acharMarcado(db, p);
+  if (!marcado) return { ok: false, mensagem: NAO_ENCONTRADO };
+  const cancelados = dados(
     await db
       .from("agendamentos")
       .update({ status: "cancelado" })
-      .eq("barbearia_id", achado.barbearia.id)
-      .eq("id", achado.ag.id),
+      .eq("barbearia_id", marcado.barbearia.id)
+      .eq("id", marcado.ag.id)
+      .eq("status", "marcado")
+      .select("id"),
   );
-  return { ok: true };
+  return cancelados?.length ? { ok: true } : { ok: false, mensagem: NAO_ENCONTRADO };
 }

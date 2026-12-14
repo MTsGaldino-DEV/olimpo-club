@@ -5,11 +5,16 @@ import { cicloInicio } from "../plano.ts";
 import { doBanco, paraBanco } from "../relogio.ts";
 import type { Assinatura, Barbeiro, Expediente, Ocupado, Plano, Servico } from "../tipos.ts";
 
-/** Erro de banco estoura; id malformado vindo de fora (22P02) conta como "não achou". */
-export function dados<T>(r: { data: T; error: { code?: string; message: string } | null }): T | null {
-  if (r.error && r.error.code !== "22P02") throw new Error(r.error.message);
+type Resposta<T> = { data: T; error: { code?: string; message: string } | null };
+
+/** Erro de banco estoura, sempre: numa escrita ou numa lista, engolir viraria dado perdido ou agenda livre. */
+export function dados<T>(r: Resposta<T>): T | null {
+  if (r.error) throw new Error(r.error.message);
   return r.data;
 }
+
+/** Só para buscar uma linha por id vindo de fora: id malformado (22P02) conta como "não achou". */
+export const achado = <T>(r: Resposta<T>): T | null => (r.error?.code === "22P02" ? null : dados(r));
 
 export type BarbeariaDados = {
   id: string;
@@ -34,7 +39,7 @@ export async function carregarBarbearia(
   const consulta = db
     .from("barbearias")
     .select("id, slug, nome, cidade, endereco, cor, logo_svg, nota, avaliacoes, expediente, links, deslocamento_dias, retorno_dias");
-  const b = dados(await ("slug" in filtro ? consulta.eq("slug", filtro.slug) : consulta.eq("id", filtro.id)).maybeSingle());
+  const b = achado(await ("slug" in filtro ? consulta.eq("slug", filtro.slug) : consulta.eq("id", filtro.id)).maybeSingle());
   if (!b) return null;
   const { logo_svg, deslocamento_dias, retorno_dias, ...resto } = b;
   return { ...resto, logoSvg: logo_svg, deslocamentoDias: deslocamento_dias, retornoDias: retorno_dias };

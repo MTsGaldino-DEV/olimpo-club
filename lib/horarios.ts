@@ -18,6 +18,9 @@ export function addDias(dia: string, n: number): string {
   return paraDia(d);
 }
 
+/** "YYYY-MM-DD" que existe: `addDias(dia, 0)` devolve outro texto para 31/02 ou mês 13. */
+export const diaValido = (dia: string) => /^\d{4}-\d{2}-\d{2}$/.test(dia) && addDias(dia, 0) === dia;
+
 export const diaSemana = (dia: string) => paraData(dia).getUTCDay();
 export const DIAS_CURTOS = ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"];
 

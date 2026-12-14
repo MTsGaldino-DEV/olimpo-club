@@ -34,7 +34,9 @@ export function Fluxo({
 }) {
   // ponytail: os passos não entram no histórico do navegador; "Voltar" é o da tela.
   const [passo, setPasso] = useState<Passo>("barbeiro");
-  const [barbeiroId, setBarbeiroId] = useState<string>(remarcar?.barbeiroId ?? "qualquer");
+  // undefined: ainda não escolheu (nenhum cartão destacado ao abrir)
+  const [escolhido, setEscolhido] = useState(remarcar?.barbeiroId);
+  const barbeiroId = escolhido ?? "qualquer";
   const [dia, setDia] = useState("");
   const [hora, setHora] = useState("");
   const [selecionados, setSelecionados] = useState<string[]>(
@@ -91,9 +93,9 @@ export function Fluxo({
             expediente={expediente}
             ocupacao={ocupacao}
             agora={agora}
-            escolhido={remarcar ? barbeiroId : undefined}
+            escolhido={escolhido}
             onEscolher={(id) => {
-              setBarbeiroId(id);
+              setEscolhido(id);
               setPasso("dia");
             }}
           />

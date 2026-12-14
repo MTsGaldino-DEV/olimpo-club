@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
+import { createClient } from "@supabase/supabase-js";
 import { test } from "node:test";
 import { addDias } from "../../lib/horarios.ts";
 import { addMeses, doBanco, hojeDemo, paraBanco } from "../../lib/relogio.ts";
 import { agendar, cancelar, remarcar, type PedidoAgendamento, type Resultado } from "../../lib/servidor/agendar.ts";
 import { carregarOcupacao } from "../../lib/servidor/carregar.ts";
-import { admin, criarBarbeariaTeste, criarClientes, diaTeste } from "./ajuda.ts";
+import { admin, criarBarbeariaTeste, criarClientes, diaTeste, local } from "./ajuda.ts";
 
 const db = admin();
 const hoje = hojeDemo(0);
@@ -294,4 +295,51 @@ test("novo agendamento não mexe nos lembretes dos anteriores", () =>
     const ler = async (id: string) => (await db.from("sequencias").select("estado, agendamento_id").eq("id", id).single()).data;
     assert.deepEqual(await ler(sumido), { estado: "voltou", agendamento_id: segundo.id });
     assert.deepEqual(await ler(lembrete), { estado: "na_sequencia", agendamento_id: primeiro.id });
+  }));
+
+test("lembretes que não é sim ou não é inválido", () =>
+  comLoja(async (t) => {
+    const lembretes = "talvez" as unknown as boolean;
+    assert.equal(erro(await pedir(t, { cliente: { whatsapp: "33998124471", nome: "Lucas", lembretes } })), "invalido");
+    assert.equal(await quantos("clientes", t.barbeariaId), 0);
+  }));
+
+test("pelo público, nome e nascimento de quem já é cliente só são preenchidos se vazios", () =>
+  comLoja(async (t) => {
+    const [id] = await criarClientes(db, t.barbeariaId, ["33998124471"]);
+    const ler = async () => (await db.from("clientes").select("nome, nascimento").eq("id", id).single()).data;
+    const com = (nome: string, nascimento: string) => ({ whatsapp: "33998124471", nome, nascimento });
+    feito(await pedir(t, { cliente: com("Intruso", "1990-01-01") }));
+    assert.deepEqual(await ler(), { nome: "Cliente 1", nascimento: "1990-01-01" });
+    feito(await pedir(t, { hora: "11:00", cliente: com("Intruso", "1980-05-05") }));
+    assert.deepEqual(await ler(), { nome: "Cliente 1", nascimento: "1990-01-01" });
+    // o painel continua corrigindo
+    feito(await pedir(t, { hora: "12:00", origem: "painel", cliente: com("Lucas", "1980-05-05") }));
+    assert.deepEqual(await ler(), { nome: "Lucas", nascimento: "1980-05-05" });
+  }));
+
+test("cancelar não mexe no agendamento que deixou de estar marcado no meio do caminho", () =>
+  comLoja(async (t) => {
+    const a = feito(await pedir(t));
+    const { url, secret } = local();
+    // o dono marca falta entre a leitura e a escrita do cancelamento
+    const corrida = createClient(url, secret, {
+      auth: { persistSession: false, autoRefreshToken: false },
+      global: {
+        fetch: async (alvo, opcoes) => {
+          if (opcoes?.method === "PATCH") await db.from("agendamentos").update({ status: "faltou" }).eq("id", a.id);
+          return fetch(alvo, opcoes);
+        },
+      },
+    });
+    const r = await cancelar(corrida, { barbeariaId: t.barbeariaId, agendamentoId: a.id });
+    assert.deepEqual(r, { ok: false, mensagem: "Agendamento não encontrado." });
+    const g = await db.from("agendamentos").select("status").eq("id", a.id).single();
+    assert.equal(g.data!.status, "faltou");
+  }));
+
+test("leitura com id malformado estoura, não vira agenda livre", () =>
+  comLoja(async (t) => {
+    feito(await pedir(t));
+    await assert.rejects(carregarOcupacao(db, t.barbeariaId, dia, dia, "não-é-uuid"));
   }));
