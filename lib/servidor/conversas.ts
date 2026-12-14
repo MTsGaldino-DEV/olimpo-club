@@ -76,8 +76,6 @@ export async function receberMensagem(
       .from("conversas")
       .update({
         ultima_do_cliente: em,
-        // número que virou cliente depois da primeira conversa
-        ...(cliente && !conversa.cliente_id && { cliente_id: cliente.id }),
         ...(conversa.estado === "fechada" && { estado: "precisa_voce", motivo: "Voltou a escrever" }),
       })
       .eq("barbearia_id", p.barbeariaId)
@@ -86,8 +84,8 @@ export async function receberMensagem(
   if (cliente) await responderSequencias(db, p.barbeariaId, cliente, pediuParar(texto), agora.slice(0, 10));
 
   if (conversa.estado === "agente") {
-    const quem = agente ?? escolherAgente();
     try {
+      const quem = agente ?? escolherAgente();
       await quem.responder({ db, barbeariaId: p.barbeariaId, conversaId: conversa.id, agora });
     } catch (e) {
       // a mensagem já está gravada: sem resposta do agente, alguém precisa ver

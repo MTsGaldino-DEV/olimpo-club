@@ -13,9 +13,23 @@ export const CAMPOS: Record<TipoAutomacao, string[]> = {
   plano_vencido: ["nome", "plano", "valor", "vencimento", "como_pagar", "link"],
 };
 
-// `\b` do JavaScript não trata letra acentuada como letra: o limite de palavra sai de lookarounds Unicode.
-const PARAR = /(?<![\p{L}\p{N}_])(?:parar|pare|sair|stop|n[ãa]o\s+quero\s+mais)(?![\p{L}\p{N}_])/iu;
-export const pediuParar = (texto: string): boolean => PARAR.test(texto.normalize("NFC"));
+// Palavra curta aparece em frase comum ("vou sair às 18h"): só vale quando é a mensagem inteira.
+const SO_ISSO = /^(?:sair|pare|parar|stop|nao quero mais)$/;
+// frase explícita vale em qualquer lugar do texto
+const PEDIDO = /\b(?:nao quero (?:mais )?receber|(?:para|pare|parem|parar) de (?:me )?(?:mandar|enviar|receber))\b/;
+
+/** Ignora acento, maiúscula, pontuação e "por favor". */
+export function pediuParar(texto: string): boolean {
+  const limpo = texto
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .replace(/\bpor favor\b/g, "")
+    .replace(/ +/g, " ")
+    .trim();
+  return SO_ISSO.test(limpo) || PEDIDO.test(limpo);
+}
 
 export const FORA_DA_JANELA = "Fora da janela de 24 horas. No WhatsApp oficial, só dá para mandar um modelo aprovado.";
 

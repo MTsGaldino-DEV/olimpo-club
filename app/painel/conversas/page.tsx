@@ -21,7 +21,8 @@ export default async function Conversas({ searchParams }: { searchParams: Promis
   return (
     // 1.5rem do aviso de demonstração e 61px do cabeçalho: só as listas rolam
     <div className="flex h-[calc(100dvh-1.5rem-61px)] min-h-[420px]">
-      <AoVivo barbeariaId={barbearia.id} tabelas={["conversas", "mensagens"]} />
+      {/* `conversas` já é assinada pelo layout */}
+      <AoVivo barbeariaId={barbearia.id} tabelas={["mensagens"]} />
       <Caixa aba={aba} pagina={pagina} {...caixa} precisa={precisa} atual={aberta?.id} hoje={hoje} />
       {aberta ? (
         // a chave descarta o rascunho e o recado ao trocar de conversa

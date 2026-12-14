@@ -178,7 +178,7 @@ export async function acharOuCriarConversa(db: SupabaseClient, barbeariaId: stri
         { onConflict: "barbearia_id,whatsapp", ignoreDuplicates: true },
       ),
   );
-  return dados(
+  const conversa = dados(
     await db
       .from("conversas")
       .select("id, cliente_id, estado")
@@ -186,6 +186,12 @@ export async function acharOuCriarConversa(db: SupabaseClient, barbeariaId: stri
       .eq("whatsapp", whatsapp)
       .single(),
   )! as { id: string; cliente_id: string | null; estado: "agente" | "precisa_voce" | "dono" | "fechada" };
+  // número que virou cliente depois da primeira conversa
+  if (clienteId && !conversa.cliente_id) {
+    dados(await db.from("conversas").update({ cliente_id: clienteId }).eq("barbearia_id", barbeariaId).eq("id", conversa.id));
+    conversa.cliente_id = clienteId;
+  }
+  return conversa;
 }
 
 /** Grava o envio na conversa do cliente e avança a sequência. `em` é texto local "YYYY-MM-DDTHH:mm". */

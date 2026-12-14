@@ -9,7 +9,7 @@ import { AUTOMACOES } from "../../lib/demo/barbearias.ts";
 import { addDias } from "../../lib/horarios.ts";
 import { FORA_DA_JANELA } from "../../lib/mensagens.ts";
 import { hojeDemo, paraBanco } from "../../lib/relogio.ts";
-import { enviarModelo, rodarAutomacoes } from "../../lib/servidor/automacoes.ts";
+import { acharOuCriarConversa, enviarModelo, rodarAutomacoes } from "../../lib/servidor/automacoes.ts";
 import {
   carregarCaixa,
   carregarChat,
@@ -388,4 +388,25 @@ test("envio de automação devolve a conversa fechada ao agente; os outros estad
   await receber("33955550015", "Valeu!");
   const c = await conversa("33955550015");
   assert.deepEqual([c.estado, c.motivo], ["precisa_voce", SEM_AGENTE]);
+});
+
+test("conversa sem cliente ganha o cadastro quando ele aparece", async () => {
+  const whatsapp = "33955550018";
+  assert.equal((await acharOuCriarConversa(dono, loja.barbeariaId, whatsapp, null)).cliente_id, null);
+  const clienteId = await novoCliente(whatsapp);
+  assert.equal((await acharOuCriarConversa(dono, loja.barbeariaId, whatsapp, clienteId)).cliente_id, clienteId);
+  assert.equal((await conversa(whatsapp)).cliente_id, clienteId);
+});
+
+test("provedor de agente mal configurado também deixa a conversa com o dono", async (t) => {
+  t.mock.method(console, "error", () => {});
+  const antes = process.env.AGENTE_PROVEDOR;
+  process.env.AGENTE_PROVEDOR = "nao-existe";
+  t.after(() => {
+    if (antes === undefined) delete process.env.AGENTE_PROVEDOR;
+    else process.env.AGENTE_PROVEDOR = antes;
+  });
+  await receberMensagem(dono, { barbeariaId: loja.barbeariaId, whatsapp: "33955550019", texto: "Oi" });
+  const c = await conversa("33955550019");
+  assert.deepEqual([c.estado, c.motivo], ["precisa_voce", "O agente falhou: responda pelo painel"]);
 });

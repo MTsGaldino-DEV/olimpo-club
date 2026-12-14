@@ -12,7 +12,16 @@ test("pedido para parar", () => {
     assert.equal(pediuParar(t), true, t);
   for (const t of ["Para quando tem horário?", "sábado eu paro aí", "parabéns pra mim", "não quero maisena", "sairei"])
     assert.equal(pediuParar(t), false, t);
-  assert.equal(pediuParar("vou sair do trabalho às 18h e passo aí"), true); // limite conhecido da regra por palavra
+});
+test("pedido para parar: palavra curta só vale como mensagem inteira", () => {
+  for (const t of ["sair", "PARE!", "Parar, por favor.", "por favor, pare", "Stop.", "Sáir"]) assert.equal(pediuParar(t), true, t);
+  for (const t of ["vou sair às 18h, tem horário?", "vou sair do trabalho e passo aí", "pare aí que eu já chego", "o bus stop fica onde?"])
+    assert.equal(pediuParar(t), false, t);
+  assert.equal(pediuParar("não quero mais o das 10h, tem outro?"), false);
+});
+test("pedido para parar: a frase explícita vale no meio do texto", () => {
+  for (const t of ["oi, não quero mais receber isso", "cara, para de mandar mensagem", "Por favor parem de me enviar", "quero parar de receber"])
+    assert.equal(pediuParar(t), true, t);
 });
 test("janela de 24 horas", () => {
   assert.equal(janelaAberta("2026-12-13T10:00", "2026-12-14T09:59"), true);
