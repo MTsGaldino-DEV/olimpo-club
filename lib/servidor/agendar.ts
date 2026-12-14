@@ -2,11 +2,11 @@
 // barbeiro e serviços saem do catálogo da barbearia; cliente e agendamento são buscados com barbearia_id.
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { addDias, horariosLivres, limparWhatsapp, livresQualquerUm } from "../horarios.ts";
-import { aplicarPlano } from "../plano.ts";
+import { aplicarPlano, cicloInicio } from "../plano.ts";
 import { agoraDemo, doBanco, paraBanco } from "../relogio.ts";
 import { aoEvento, type EstadoSeq } from "../sequencia.ts";
 import { pedidoValido, somar } from "../servicos.ts";
-import type { Expediente, Ocupado } from "../tipos.ts";
+import type { Expediente, Ocupado, Servico } from "../tipos.ts";
 import { acharCliente, carregarBarbearia, carregarCatalogo, carregarOcupacao, dados, planoDoCliente } from "./carregar.ts";
 
 export type PedidoAgendamento = {
@@ -38,22 +38,37 @@ function erroDoPrazo(inicio: string, agora: string): Resultado | null {
   return inicio > agora ? null : invalido("Esse horário já passou.");
 }
 
-/** Primeiro barbeiro livre na hora. Fora da grade do expediente é inválido; na grade e sem vaga, ocupado. */
-function escolherBarbeiro(
+/** Barbeiros livres na hora, na ordem. Fora da grade do expediente é inválido; na grade e sem vaga, ocupado. */
+function barbeirosLivres(
   exp: Expediente,
   ocup: Ocupado[],
   ids: string[],
   inicio: string,
   min: number,
   agora: string,
-): { barbeiroId: string } | Resultado {
+): { livres: string[] } | Resultado {
   const [dia, hora] = inicio.split("T");
   const livre = livresQualquerUm(exp, ocup, ids, dia, min, agora).find((h) => h.hora === hora);
-  if (livre) return { barbeiroId: livre.barbeiroIds[0] };
+  if (livre) return { livres: livre.barbeiroIds };
   return horariosLivres(exp, [], ids[0], dia, min, agora).includes(hora) ? OCUPADO : invalido("Horário fora do expediente.");
 }
 
 const fimNoBanco = (inicio: string, min: number) => new Date(Date.parse(paraBanco(inicio)) + min * 60_000).toISOString();
+
+/** Grava no primeiro barbeiro que o banco aceitar (23P01: tomado entre a leitura e a escrita). Null: nenhum. */
+async function gravarNoPrimeiroLivre<T>(
+  livres: string[],
+  gravar: (barbeiroId: string) => PromiseLike<{ data: T; error: { code?: string; message: string } | null }>,
+): Promise<{ barbeiroId: string; data: T } | null> {
+  for (const barbeiroId of livres) {
+    let r = await gravar(barbeiroId);
+    // 40P01: inserts simultâneos se esperando na restrição de exclusão; repetir dá a resposta definitiva
+    for (let i = 0; i < 3 && r.error?.code === "40P01"; i++) r = await gravar(barbeiroId);
+    if (!r.error) return { barbeiroId, data: r.data };
+    if (r.error.code !== "23P01") throw new Error(`gravar agendamento: ${r.error.message}`);
+  }
+  return null;
+}
 
 export async function agendar(db: SupabaseClient, p: PedidoAgendamento): Promise<Resultado> {
   if (!inicioValido(p.inicio)) return invalido("Horário inválido.");
@@ -103,13 +118,13 @@ export async function agendar(db: SupabaseClient, p: PedidoAgendamento): Promise
   }
 
   const { min } = somar(p.servicoIds, servicos);
-  let barbeiroId = ids[0];
+  let livres = [ids[0]];
   if (p.foraDaGrade && p.origem === "encaixe") {
     if (p.barbeiroId === "qualquer") return invalido("Escolha o barbeiro do encaixe.");
   } else {
-    const escolha = escolherBarbeiro(barbearia.expediente, ocupacao, ids, p.inicio, min, agora);
-    if (!("barbeiroId" in escolha)) return escolha;
-    barbeiroId = escolha.barbeiroId;
+    const vagos = barbeirosLivres(barbearia.expediente, ocupacao, ids, p.inicio, min, agora);
+    if (!("livres" in vagos)) return vagos;
+    livres = vagos.livres;
   }
 
   if (!clienteId) {
@@ -128,32 +143,34 @@ export async function agendar(db: SupabaseClient, p: PedidoAgendamento): Promise
   }
 
   // ponytail: dois pedidos simultâneos do mesmo assinante podem usar o último corte duas vezes; travar no banco se importar.
-  const assinante = await planoDoCliente(db, barbearia.id, clienteId!, hoje);
+  const assinante = await planoDoCliente(db, barbearia.id, clienteId!, dia);
   const preco = aplicarPlano({ selecionados: p.servicoIds, servicos, hoje, ...assinante });
 
-  const r = await db
-    .from("agendamentos")
-    .insert({
-      barbearia_id: barbearia.id,
-      barbeiro_id: barbeiroId,
-      cliente_id: clienteId,
-      inicio: paraBanco(p.inicio),
-      fim: fimNoBanco(p.inicio, min),
-      servico_ids: p.servicoIds,
-      total: preco.total,
-      usou_plano: preco.usaPlano,
-      origem: p.origem,
-      criado_em: paraBanco(agora),
-    })
-    .select("id")
-    .single();
-  if (r.error?.code === "23P01") return OCUPADO;
-  if (r.error) throw new Error(`agendar: ${r.error.message}`);
+  const gravado = await gravarNoPrimeiroLivre(livres, (barbeiroId) =>
+    db
+      .from("agendamentos")
+      .insert({
+        barbearia_id: barbearia.id,
+        barbeiro_id: barbeiroId,
+        cliente_id: clienteId,
+        inicio: paraBanco(p.inicio),
+        fim: fimNoBanco(p.inicio, min),
+        servico_ids: p.servicoIds,
+        total: preco.total,
+        usou_plano: preco.usaPlano,
+        origem: p.origem,
+        criado_em: paraBanco(agora),
+      })
+      .select("id")
+      .single(),
+  );
+  if (!gravado) return OCUPADO;
+  const id: string = gravado.data!.id;
 
-  await fecharSequencias(db, barbearia.id, clienteId!, r.data.id);
+  await fecharSequencias(db, barbearia.id, clienteId!, id);
   return {
     ok: true,
-    agendamento: { id: r.data.id, barbeiroId, inicio: p.inicio, min, total: preco.total, aviso: preco.aviso, uso: preco.uso },
+    agendamento: { id, barbeiroId: gravado.barbeiroId, inicio: p.inicio, min, total: preco.total, aviso: preco.aviso, uso: preco.uso },
   };
 }
 
@@ -189,7 +206,7 @@ async function acharMarcado(
   const ag = dados(
     await db
       .from("agendamentos")
-      .select("id, barbeiro_id, cliente_id, inicio, fim, total")
+      .select("id, barbeiro_id, cliente_id, inicio, fim, total, servico_ids")
       .eq("barbearia_id", barbearia.id)
       .eq("id", p.agendamentoId)
       .eq("status", "marcado")
@@ -223,31 +240,49 @@ export async function remarcar(
   const pedido = p.barbeiroId ?? ag.barbeiro_id;
   const ids = barbeiros.map((b) => b.id).filter((id) => pedido === "qualquer" || id === pedido);
   if (ids.length === 0) return invalido("Barbeiro inválido.");
-  // mantém a duração marcada, mesmo que o catálogo tenha mudado; o preço também não muda
+  // mantém a duração marcada, mesmo que o catálogo tenha mudado
   const min = (Date.parse(ag.fim) - Date.parse(ag.inicio)) / 60_000;
-  const escolha = escolherBarbeiro(barbearia.expediente, ocupacao, ids, p.inicio, min, agora);
-  if (!("barbeiroId" in escolha)) return escolha;
+  const vagos = barbeirosLivres(barbearia.expediente, ocupacao, ids, p.inicio, min, agora);
+  if (!("livres" in vagos)) return vagos;
 
-  const r = await db
-    .from("agendamentos")
-    .update({ barbeiro_id: escolha.barbeiroId, inicio: paraBanco(p.inicio), fim: fimNoBanco(p.inicio, min) })
-    .eq("barbearia_id", barbearia.id)
-    .eq("id", ag.id)
-    .eq("status", "marcado")
-    .select("id");
-  if (r.error?.code === "23P01") return OCUPADO;
-  if (r.error) throw new Error(`remarcar: ${r.error.message}`);
-  if (r.data.length === 0) return invalido(NAO_ENCONTRADO);
+  // Mudou de ciclo do plano: vale a cota do ciclo novo (o próprio agendamento está no antigo, não conta).
+  const assinante = await planoDoCliente(db, barbearia.id, ag.cliente_id, dia);
+  const inicioPlano = assinante.assinatura?.inicio;
+  let preco: ReturnType<typeof aplicarPlano> | null = null;
+  if (inicioPlano && cicloInicio(inicioPlano, doBanco(ag.inicio).slice(0, 10)) !== cicloInicio(inicioPlano, dia)) {
+    // inclui serviços desativados depois da marcação, senão sairiam de graça
+    const servicos = dados(
+      await db.from("servicos").select("id, nome, tipo, preco, min, itens").eq("barbearia_id", barbearia.id),
+    ) as Servico[];
+    preco = aplicarPlano({ selecionados: ag.servico_ids, servicos, hoje: agora.slice(0, 10), ...assinante });
+  }
+
+  const gravado = await gravarNoPrimeiroLivre(vagos.livres, (barbeiroId) =>
+    db
+      .from("agendamentos")
+      .update({
+        barbeiro_id: barbeiroId,
+        inicio: paraBanco(p.inicio),
+        fim: fimNoBanco(p.inicio, min),
+        ...(preco && { total: preco.total, usou_plano: preco.usaPlano }),
+      })
+      .eq("barbearia_id", barbearia.id)
+      .eq("id", ag.id)
+      .eq("status", "marcado")
+      .select("id"),
+  );
+  if (!gravado) return OCUPADO;
+  if (gravado.data!.length === 0) return invalido(NAO_ENCONTRADO);
   return {
     ok: true,
     agendamento: {
       id: ag.id,
-      barbeiroId: escolha.barbeiroId,
+      barbeiroId: gravado.barbeiroId,
       inicio: p.inicio,
       min,
-      total: Number(ag.total),
-      aviso: null,
-      uso: null,
+      total: preco ? preco.total : Number(ag.total),
+      aviso: preco?.aviso ?? null,
+      uso: preco?.uso ?? null,
     },
   };
 }

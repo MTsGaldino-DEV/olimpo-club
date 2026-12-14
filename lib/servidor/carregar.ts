@@ -115,11 +115,15 @@ export async function acharCliente(
   );
 }
 
+/**
+ * `dia` é o dia do atendimento, não o de hoje: a cota é a do ciclo que contém esse dia.
+ * Plano vencido não se decide aqui: `aplicarPlano` recebe o hoje da demo.
+ */
 export async function planoDoCliente(
   db: SupabaseClient,
   barbeariaId: string,
   clienteId: string,
-  hoje: string,
+  dia: string,
 ): Promise<{ plano: Plano | null; assinatura: Assinatura | null; usadosNoCiclo: number }> {
   const assinatura = dados(
     await db
@@ -131,7 +135,7 @@ export async function planoDoCliente(
       .maybeSingle(),
   ) as Assinatura | null;
   if (!assinatura) return { plano: null, assinatura: null, usadosNoCiclo: 0 };
-  const ciclo = cicloInicio(assinatura.inicio, hoje);
+  const ciclo = cicloInicio(assinatura.inicio, dia);
   const [plano, usos] = await Promise.all([
     db.from("planos").select(COLUNAS_PLANO).eq("barbearia_id", barbeariaId).eq("id", assinatura.planoId).maybeSingle(),
     db

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { addDias } from "../../lib/horarios.ts";
-import { doBanco, hojeDemo, paraBanco } from "../../lib/relogio.ts";
+import { addMeses, doBanco, hojeDemo, paraBanco } from "../../lib/relogio.ts";
 import { agendar, cancelar, remarcar, type PedidoAgendamento, type Resultado } from "../../lib/servidor/agendar.ts";
 import { carregarOcupacao } from "../../lib/servidor/carregar.ts";
 import { admin, criarBarbeariaTeste, criarClientes, diaTeste } from "./ajuda.ts";
@@ -211,4 +211,68 @@ test("remarcar muda o horário do mesmo agendamento", () =>
     const g = await db.from("agendamentos").select("inicio, barbeiro_id").eq("id", a.id).single();
     assert.equal(doBanco(g.data!.inicio), `${dia}T15:00`);
     assert.equal(g.data!.barbeiro_id, t.barbeiroIds[1]);
+  }));
+
+/**
+ * Plano de 4 cortes cujo ciclo vira entre hoje e o dia de teste (dia do mês até 28, sem ajuste de fim de mês).
+ * Vence amanhã: ainda não venceu hoje, mesmo para horários depois disso.
+ */
+async function assinante(t: T) {
+  let virada = addDias(hoje, 2);
+  while (Number(virada.slice(8)) > 28) virada = addDias(virada, 1);
+  const [clienteId] = await criarClientes(db, t.barbeariaId, ["33998124471"]);
+  const planoId = await inserir("planos", {
+    barbearia_id: t.barbeariaId, nome: "Mensal", preco: 90, tipo: "cortes", cortes_mes: 4, servico_ids: [t.servicoIds.corte],
+  });
+  await inserir("assinaturas", {
+    barbearia_id: t.barbeariaId, cliente_id: clienteId, plano_id: planoId,
+    inicio: addMeses(virada, -1), vence_em: addDias(hoje, 1),
+  });
+  const usar = async (quando: string, horas: number[]) => {
+    for (const h of horas)
+      await inserir("agendamentos", {
+        barbearia_id: t.barbeariaId, barbeiro_id: t.barbeiroIds[1], cliente_id: clienteId,
+        inicio: paraBanco(`${quando}T${h}:00`), fim: paraBanco(`${quando}T${h}:30`),
+        servico_ids: [t.servicoIds.corte], total: 0, usou_plano: true, origem: "cliente", criado_em: paraBanco(`${hoje}T00:00`),
+      });
+  };
+  const marcar = (quando: string, hora = "10:00") => pedir(t, { inicio: `${quando}T${hora}`, cliente: { id: clienteId } });
+  return { usar, marcar, atual: addDias(hoje, 1), seguinte: dia };
+}
+
+const resumo = (a: { total: number; uso: string | null; aviso: string | null }) => [a.total, a.uso, a.aviso];
+const ESGOTADO = [50, null, "Seu plano já usou 4 de 4"];
+
+test("cota esgotada no ciclo atual não vale para o ciclo seguinte", () =>
+  comLoja(async (t) => {
+    const p = await assinante(t);
+    await p.usar(addDias(hoje, -1), [10, 11, 12, 13]);
+    await p.usar(addMeses(p.seguinte, 1), [10]); // dois ciclos à frente: não conta
+    assert.deepEqual(resumo(feito(await p.marcar(p.atual))), ESGOTADO);
+    assert.deepEqual(resumo(feito(await p.marcar(p.seguinte))), [0, "1 de 4", null]);
+  }));
+
+test("ciclo seguinte cheio cobra preço normal, mesmo com o atual livre", () =>
+  comLoja(async (t) => {
+    const p = await assinante(t);
+    await p.usar(p.seguinte, [12, 13, 14, 15]);
+    assert.deepEqual(resumo(feito(await p.marcar(p.seguinte))), ESGOTADO);
+    assert.deepEqual(resumo(feito(await p.marcar(p.atual))), [0, "1 de 4", null]);
+  }));
+
+test("remarcar para outro ciclo recalcula o plano", () =>
+  comLoja(async (t) => {
+    const p = await assinante(t);
+    await p.usar(addDias(hoje, -1), [10, 11, 12, 13]);
+    const a = feito(await p.marcar(p.atual));
+    const mudar = async (quando: string, hora = "10:00") =>
+      resumo(feito(await remarcar(db, { barbeariaId: t.barbeariaId, agendamentoId: a.id, inicio: `${quando}T${hora}` })));
+    const gravado = async () => (await db.from("agendamentos").select("usou_plano, total").eq("id", a.id).single()).data;
+
+    assert.deepEqual(await mudar(p.seguinte), [0, "1 de 4", null]);
+    assert.deepEqual(await gravado(), { usou_plano: true, total: 0 });
+    assert.deepEqual(await mudar(p.seguinte, "11:00"), [0, null, null]); // mesmo ciclo: preço como estava
+    assert.deepEqual(await gravado(), { usou_plano: true, total: 0 });
+    assert.deepEqual(await mudar(p.atual), ESGOTADO);
+    assert.deepEqual(await gravado(), { usou_plano: false, total: 50 });
   }));

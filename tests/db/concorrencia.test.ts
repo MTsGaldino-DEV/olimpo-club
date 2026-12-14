@@ -91,3 +91,21 @@ test("agendar(): dois clientes no mesmo horário", async () => {
     await t.limpar();
   }
 });
+
+test('agendar(): dois pedidos "qualquer" no mesmo horário, um para cada barbeiro', async () => {
+  const t = await criarBarbeariaTeste(db);
+  try {
+    const pedido = (w: string) =>
+      agendar(db, {
+        barbeariaId: t.barbeariaId, barbeiroId: "qualquer", inicio: `${diaTeste()}T10:00`,
+        servicoIds: [t.servicoIds.corte], cliente: { whatsapp: w, nome: "Cliente teste" }, origem: "cliente",
+      });
+    const r = await Promise.all([pedido("33911110001"), pedido("33911110002")]);
+    const barbeiros = r.map((x) => (x.ok ? x.agendamento.barbeiroId : x.erro));
+    assert.deepEqual(barbeiros.sort(), [...t.barbeiroIds].sort());
+    const terceiro = await pedido("33911110003");
+    assert.equal(terceiro.ok ? "ok" : terceiro.erro, "ocupado");
+  } finally {
+    await t.limpar();
+  }
+});
