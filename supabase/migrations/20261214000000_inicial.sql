@@ -64,7 +64,7 @@ create table assinaturas (
   foreign key (barbearia_id, cliente_id) references clientes (barbearia_id, id) on delete cascade,
   foreign key (barbearia_id, plano_id) references planos (barbearia_id, id)
 );
-create unique index uma_assinatura_ativa on assinaturas (cliente_id) where situacao = 'ativa';
+create unique index uma_assinatura_ativa on assinaturas (barbearia_id, cliente_id) where situacao = 'ativa';
 
 create table agendamentos (
   id uuid primary key default gen_random_uuid(),
@@ -78,7 +78,7 @@ create table agendamentos (
   origem text not null check (origem in ('cliente','encaixe','agente','painel')),
   criado_em timestamptz not null,
   constraint sem_sobreposicao exclude using gist (
-    barbeiro_id with =, tstzrange(inicio, fim) with &&
+    barbearia_id with =, barbeiro_id with =, tstzrange(inicio, fim) with &&
   ) where (status <> 'cancelado'),
   unique (barbearia_id, id),
   foreign key (barbearia_id, barbeiro_id) references barbeiros (barbearia_id, id),
@@ -124,7 +124,7 @@ create table sequencias (
   foreign key (barbearia_id, cliente_id) references clientes (barbearia_id, id) on delete cascade,
   foreign key (barbearia_id, agendamento_id) references agendamentos (barbearia_id, id) on delete set null (agendamento_id)
 );
-create unique index uma_sequencia_ativa on sequencias (automacao_id, cliente_id, coalesce(referencia_id, '00000000-0000-0000-0000-000000000000'::uuid))
+create unique index uma_sequencia_ativa on sequencias (barbearia_id, automacao_id, cliente_id, coalesce(referencia_id, '00000000-0000-0000-0000-000000000000'::uuid))
   where estado = 'na_sequencia';
 
 create table conversas (
@@ -150,10 +150,10 @@ create table mensagens (
   foreign key (barbearia_id, conversa_id) references conversas (barbearia_id, id) on delete cascade,
   foreign key (barbearia_id, sequencia_id) references sequencias (barbearia_id, id) on delete set null (sequencia_id)
 );
-create unique index um_envio_por_passo on mensagens (sequencia_id, passo) where sequencia_id is not null;
+create unique index um_envio_por_passo on mensagens (barbearia_id, sequencia_id, passo) where sequencia_id is not null;
 
 -- acesso: o dono vê só a própria barbearia; o anônimo não tem política nenhuma
-create function minha_barbearia() returns uuid language sql stable security definer set search_path = public
+create function minha_barbearia() returns uuid language sql stable security definer set search_path = public, pg_temp
   as $$ select id from barbearias where dono_id = auth.uid() $$;
 
 alter table barbearias enable row level security;

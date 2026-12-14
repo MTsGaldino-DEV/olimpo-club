@@ -2,7 +2,7 @@ import { execSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 
-// LÃª URL e chaves do Supabase local (nunca do .env, que tem as chaves da nuvem).
+// Lê URL e chaves do Supabase local (nunca do .env, que tem as chaves da nuvem).
 export function local(): { url: string; secret: string; publishable: string } {
   let saida: string;
   try {
