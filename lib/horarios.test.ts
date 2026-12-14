@@ -9,6 +9,7 @@ import {
   limparWhatsapp,
   addDias,
   diaSemana,
+  situacaoDoDia,
 } from "./horarios.ts";
 import type { Expediente, Ocupado } from "./tipos.ts";
 
@@ -74,4 +75,14 @@ test("qualquer um junta os barbeiros", () => {
 test("fração livre do dia", () => {
   assert.equal(fracaoLivre(exp, [ag("a", "2026-12-14T08:00", 60)], ["a", "b"], "2026-12-14", ontem), 0.75);
   assert.equal(fracaoLivre(exp, [], ["a"], "2026-12-13", ontem), 0);
+});
+
+test("situação do dia: aberto até o fechamento ou fechado até o próximo dia aberto", () => {
+  const fechada: Expediente = { 0: null, 1: null, 2: null, 3: null, 4: null, 5: null, 6: null };
+  const semana: Expediente = { ...fechada, 2: [540, 1140], 3: [540, 1110] };
+  assert.equal(situacaoDoDia(semana, "2026-12-15"), "Aberto hoje até 19h"); // terça
+  assert.equal(situacaoDoDia(semana, "2026-12-16"), "Aberto hoje até 18h30");
+  assert.equal(situacaoDoDia(semana, "2026-12-14"), "Fechado hoje · abre ter às 09h"); // segunda
+  assert.equal(situacaoDoDia(semana, "2026-12-17"), "Fechado hoje · abre ter às 09h"); // dá a volta na semana
+  assert.equal(situacaoDoDia(fechada, "2026-12-14"), "Fechado hoje");
 });

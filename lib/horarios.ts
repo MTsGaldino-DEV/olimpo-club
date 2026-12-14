@@ -19,6 +19,21 @@ export function addDias(dia: string, n: number): string {
 }
 
 export const diaSemana = (dia: string) => paraData(dia).getUTCDay();
+export const DIAS_CURTOS = ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"];
+
+const horaCurta = (min: number) => `${dois(Math.floor(min / 60))}h${min % 60 ? dois(min % 60) : ""}`;
+
+/** "Aberto hoje até 19h" ou "Fechado hoje · abre ter às 09h". Olha só o dia, não a hora. */
+export function situacaoDoDia(exp: Expediente, dia: string): string {
+  const hoje = exp[diaSemana(dia)];
+  if (hoje) return `Aberto hoje até ${horaCurta(hoje[1])}`;
+  for (let i = 1; i <= 6; i++) {
+    const semana = diaSemana(addDias(dia, i));
+    const proximo = exp[semana];
+    if (proximo) return `Fechado hoje · abre ${DIAS_CURTOS[semana]} às ${horaCurta(proximo[0])}`;
+  }
+  return "Fechado hoje";
+}
 
 const moeda = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 });
 export const brl = (v: number) => moeda.format(v);

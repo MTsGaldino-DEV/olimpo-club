@@ -1,6 +1,6 @@
 // Monta os dados de exemplo de uma barbearia a partir do dia da demo. Sem relógio e sem Math.random:
 // mesma definição, mesmo dia e mesma semente dão as mesmas linhas (ids incluídos).
-import { addDias, brl, diaSemana, hhmm, minutos, PASSO } from "../horarios.ts";
+import { addDias, brl, DIAS_CURTOS, diaSemana, hhmm, minutos, PASSO } from "../horarios.ts";
 import { preencher } from "../mensagens.ts";
 import { aplicarPlano, cicloInicio } from "../plano.ts";
 import { addMeses, diasEntre, paraBanco } from "../relogio.ts";
@@ -23,7 +23,6 @@ function mulberry32(a: number) {
 }
 
 const ddmm = (dia: string) => `${dia.slice(8, 10)}/${dia.slice(5, 7)}`;
-const semanal = ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"];
 
 export function gerarDemo(def: DefBarbearia, hoje: string, semente: number) {
   // o slug entra na semente: cada barbearia tem os próprios ids
@@ -261,7 +260,7 @@ export function gerarDemo(def: DefBarbearia, hoje: string, semente: number) {
   const camposSumido = (i: number, ultimaVisita: string, envio: string) => {
     const quando = (n: number, hora: string) => {
       const dia = aberto(addDias(envio, n), 1);
-      return `${semanal[diaSemana(dia)]} ${hora}`;
+      return `${DIAS_CURTOS[diaSemana(dia)]} ${hora}`;
     };
     return {
       barbeiro: barbeiros[preferido(i)].nome,
