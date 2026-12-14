@@ -9,6 +9,7 @@ export function Horarios({
   agora,
   dia,
   escolhida,
+  min = PASSO,
   onEscolher,
   onOutroDia,
 }: {
@@ -18,12 +19,14 @@ export function Horarios({
   agora: string;
   dia: string;
   escolhida: string;
+  /** Duração que precisa caber; sem serviço escolhido ainda, um passo da grade. */
+  min?: number;
   onEscolher: (hora: string) => void;
   onOutroDia: () => void;
 }) {
   // a grade inteira do dia (sem ocupação nem "agora"); o que não está em `livres` aparece riscado
   const grade = horariosLivres(expediente, [], barbeiroIds[0], dia, PASSO, "");
-  const livres = new Set(livresQualquerUm(expediente, ocupacao, barbeiroIds, dia, PASSO, agora).map((h) => h.hora));
+  const livres = new Set(livresQualquerUm(expediente, ocupacao, barbeiroIds, dia, min, agora).map((h) => h.hora));
   const periodos = [
     { nome: "Manhã", horas: grade.filter((h) => h < "12:00") },
     { nome: "Tarde", horas: grade.filter((h) => h >= "12:00") },

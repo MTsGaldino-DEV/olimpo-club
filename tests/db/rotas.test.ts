@@ -22,7 +22,8 @@ process.env.NEXT_PUBLIC_SUPABASE_URL = chaves.url;
 process.env.SUPABASE_SECRET_KEY = chaves.secret;
 
 const { GET } = await import("../../app/api/[slug]/cliente/route.ts");
-const { POST } = await import("../../app/api/[slug]/agendamentos/route.ts");
+const { GET: LISTAR, POST } = await import("../../app/api/[slug]/agendamentos/route.ts");
+const { PATCH } = await import("../../app/api/[slug]/agendamentos/[id]/route.ts");
 
 const db = admin();
 const dia = diaTeste();
@@ -50,6 +51,41 @@ async function enviar(slug: string, corpo: unknown) {
   const r = await POST(pedido, { params: Promise.resolve({ slug }) });
   return { status: r.status, corpo: await r.json() };
 }
+
+async function listar(slug: string, busca: string) {
+  const r = await LISTAR(new Request(`http://teste/api/${slug}/agendamentos?${busca}`), { params: Promise.resolve({ slug }) });
+  return { status: r.status, corpo: await r.json() };
+}
+
+async function mudar(slug: string, id: string, corpo: unknown) {
+  const pedido = new Request(`http://teste/api/${slug}/agendamentos/${id}`, {
+    method: "PATCH",
+    body: typeof corpo === "string" ? corpo : JSON.stringify(corpo),
+  });
+  const r = await PATCH(pedido, { params: Promise.resolve({ slug, id }) });
+  return { status: r.status, corpo: await r.json() };
+}
+
+/** Linha direta no banco, para estados que a rota pública não cria (passado, cancelado). */
+async function inserir(t: T, clienteId: string, inicio: string, o: Record<string, unknown> = {}) {
+  const r = await db
+    .from("agendamentos")
+    .insert({
+      barbearia_id: t.barbeariaId, barbeiro_id: t.barbeiroIds[0], cliente_id: clienteId,
+      inicio: paraBanco(inicio), fim: paraBanco(`${inicio.slice(0, 14)}30`),
+      servico_ids: [t.servicoIds.corte], total: 50, origem: "cliente", criado_em: paraBanco(`${hojeDemo(0)}T00:00`),
+      ...o,
+    })
+    .select("id")
+    .single();
+  assert.equal(r.error, null);
+  return r.data!.id as string;
+}
+
+const ler = async (id: string) =>
+  (await db.from("agendamentos").select("status, inicio, barbeiro_id, servico_ids, total, cliente_id").eq("id", id).single()).data!;
+
+const NAO_ENCONTRADO = { status: 400, corpo: { erro: "invalido", mensagem: "Agendamento não encontrado." } };
 
 const pedido = (t: T, o: Record<string, unknown> = {}) => ({
   barbeiroId: t.barbeiroIds[0],
@@ -128,4 +164,98 @@ test("agendamentos: cliente, origem e fora da grade vindos do corpo não valem",
     const g = await db.from("agendamentos").select("origem, cliente_id").eq("id", r.corpo.agendamento.id).single();
     assert.equal(g.data!.origem, "cliente");
     assert.notEqual(g.data!.cliente_id, alvo);
+  }));
+
+test("meus horários: só os marcados e futuros do próprio cliente, só os campos da tela", () =>
+  comLoja(async (t) => {
+    const w = "33998124471";
+    const [eu, outro] = await criarClientes(db, t.barbeariaId, [w, "33911110002"]);
+    const depois = await inserir(t, eu, `${addDias(dia, 1)}T09:00`, {
+      barbeiro_id: t.barbeiroIds[1], servico_ids: [t.servicoIds.corte, t.servicoIds.barba], total: 85,
+    });
+    const antes = await inserir(t, eu, `${dia}T09:00`);
+    await inserir(t, eu, `${dia}T10:00`, { status: "cancelado" });
+    await inserir(t, eu, "2020-01-02T10:00");
+    await inserir(t, outro, `${dia}T11:00`);
+    // serviço e barbeiro desativados depois da marcação continuam com nome
+    await db.from("servicos").update({ ativo: false }).eq("id", t.servicoIds.barba);
+    await db.from("barbeiros").update({ ativo: false }).eq("id", t.barbeiroIds[1]);
+
+    assert.deepEqual(await listar(t.slug, `w=${w}`), {
+      status: 200,
+      corpo: [
+        { id: antes, inicio: `${dia}T09:00`, barbeiro: "Barbeiro A", servicos: ["Corte"], total: 50 },
+        { id: depois, inicio: `${addDias(dia, 1)}T09:00`, barbeiro: "Barbeiro B", servicos: ["Corte", "Barba"], total: 85 },
+      ],
+    });
+    assert.deepEqual(await listar(t.slug, "w=33900000000"), { status: 200, corpo: [] });
+    for (const busca of ["", "w=123"])
+      assert.deepEqual(await listar(t.slug, busca), { status: 400, corpo: { mensagem: "WhatsApp inválido" } });
+    assert.equal((await listar("nao-existe", `w=${w}`)).status, 404);
+  }));
+
+test("mudança: sem número válido é 400 e nada muda", () =>
+  comLoja(async (t) => {
+    const [eu] = await criarClientes(db, t.barbeariaId, ["33998124471"]);
+    const id = await inserir(t, eu, `${dia}T09:00`);
+    for (const corpo of ["{não é json", "null", { acao: "cancelar" }, { acao: "cancelar", w: "" }, { acao: "cancelar", w: 33998124471 },
+      { acao: "remarcar", inicio: `${dia}T10:00` }]) {
+      const r = await mudar(t.slug, id, corpo);
+      assert.deepEqual([r.status, r.corpo.erro], [400, "invalido"], JSON.stringify(corpo));
+    }
+    const g = await ler(id);
+    assert.equal(g.status, "marcado");
+    assert.equal(Date.parse(g.inicio), Date.parse(paraBanco(`${dia}T09:00`)));
+  }));
+
+test("mudança: agendamento de outro cliente ou outra barbearia responde como inexistente", () =>
+  comLoja((t) =>
+    comLoja(async (vizinha) => {
+      const w = "33998124471";
+      const [eu, outro] = await criarClientes(db, t.barbeariaId, [w, "33911110002"]);
+      const [euLa] = await criarClientes(db, vizinha.barbeariaId, [w]);
+      const alheios = [
+        await inserir(t, outro, `${dia}T09:00`),
+        await inserir(vizinha, euLa, `${dia}T09:00`),
+        await inserir(t, eu, "2020-01-02T10:00"),
+        "00000000-0000-0000-0000-000000000000",
+        "nao-e-uuid",
+      ];
+      for (const id of alheios) {
+        assert.deepEqual(await mudar(t.slug, id, { w, acao: "cancelar" }), NAO_ENCONTRADO, id);
+        assert.deepEqual(await mudar(t.slug, id, { w, acao: "remarcar", inicio: `${dia}T15:00` }), NAO_ENCONTRADO, id);
+      }
+      assert.equal((await ler(alheios[0])).status, "marcado");
+      assert.equal((await ler(alheios[1])).status, "marcado");
+      assert.equal((await mudar("nao-existe", alheios[0], { w, acao: "cancelar" })).status, 404);
+    }),
+  ));
+
+test("mudança: remarcar move o mesmo agendamento e cancelar tira da lista", () =>
+  comLoja(async (t) => {
+    const w = "33998124471";
+    const [eu] = await criarClientes(db, t.barbeariaId, [w, "33911110002"]);
+    const id = await inserir(t, eu, `${dia}T09:00`);
+    await enviar(t.slug, pedido(t, { whatsapp: "33911110002", inicio: `${dia}T14:00` }));
+
+    const tomado = await mudar(t.slug, id, { w, acao: "remarcar", inicio: `${dia}T14:00` });
+    assert.deepEqual([tomado.status, tomado.corpo.erro], [409, "ocupado"]);
+    // o que vier a mais no corpo não vale
+    const r = await mudar(t.slug, id, {
+      w, acao: "remarcar", inicio: `${dia}T15:00`, barbeiroId: t.barbeiroIds[1],
+      servicoIds: [t.servicoIds.combo], total: 0, status: "concluido",
+    });
+    assert.equal(r.status, 200);
+    assert.deepEqual(
+      [r.corpo.agendamento.id, r.corpo.agendamento.inicio, r.corpo.agendamento.barbeiroId, r.corpo.agendamento.total],
+      [id, `${dia}T15:00`, t.barbeiroIds[1], 50],
+    );
+    const g = await ler(id);
+    assert.deepEqual([g.status, g.servico_ids, Number(g.total), g.cliente_id], ["marcado", [t.servicoIds.corte], 50, eu]);
+    assert.equal((await listar(t.slug, `w=${w}`)).corpo.length, 1, "não cria um segundo");
+
+    assert.deepEqual(await mudar(t.slug, id, { w, acao: "cancelar" }), { status: 200, corpo: { ok: true } });
+    assert.equal((await ler(id)).status, "cancelado");
+    assert.deepEqual((await listar(t.slug, `w=${w}`)).corpo, []);
+    assert.deepEqual(await mudar(t.slug, id, { w, acao: "cancelar" }), NAO_ENCONTRADO);
   }));

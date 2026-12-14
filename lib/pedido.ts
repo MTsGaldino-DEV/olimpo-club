@@ -1,5 +1,6 @@
-// Corpo do pedido público de agendamento. Vem de qualquer um: só passa o que foi conferido aqui, campo a campo.
-// Quem marca (`cliente` por id, `origem`, `foraDaGrade`) nunca sai do corpo.
+// Corpos dos pedidos públicos (marcar, remarcar, cancelar). Vêm de qualquer um: só passa o que foi conferido aqui,
+// campo a campo. Quem marca (`cliente` por id, `origem`, `foraDaGrade`) nunca sai do corpo.
+import { limparWhatsapp } from "./horarios.ts";
 import type { PedidoAgendamento } from "./servidor/agendar.ts";
 
 const texto = (v: unknown): v is string => typeof v === "string";
@@ -14,4 +15,20 @@ export function lerPedido(corpo: unknown): Omit<PedidoAgendamento, "barbeariaId"
   // caractere de controle (\0) e metade de par substituto o banco não aceita
   if (!opcional(nome) || !opcional(nascimento) || /[\p{Cc}\p{Cs}]/u.test(nome ?? "")) return null;
   return { barbeiroId, inicio, servicoIds, cliente: { whatsapp, nome, nascimento, lembretes } };
+}
+
+type Mudanca = { whatsapp: string } & ({ acao: "cancelar" } | { acao: "remarcar"; inicio: string; barbeiroId?: string });
+
+/**
+ * O `w` é obrigatório: sem `whatsapp`, `remarcar` e `cancelar` agem como o dono da barbearia.
+ * Null: falta o número ou há campo de tipo errado.
+ */
+export function lerMudanca(corpo: unknown): Mudanca | null {
+  if (typeof corpo !== "object" || corpo === null) return null;
+  const { w, acao, inicio, barbeiroId } = corpo as Record<string, unknown>;
+  const whatsapp = texto(w) ? limparWhatsapp(w) : null;
+  if (!whatsapp) return null;
+  if (acao === "cancelar") return { acao, whatsapp };
+  if (acao !== "remarcar" || !texto(inicio) || !opcional(barbeiroId)) return null;
+  return { acao, whatsapp, inicio, barbeiroId };
 }

@@ -2,7 +2,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { addDias, hhmm, limparWhatsapp, minutos } from "../horarios.ts";
 import { cicloInicio } from "../plano.ts";
-import { doBanco, paraBanco } from "../relogio.ts";
+import { agoraDemo, doBanco, paraBanco } from "../relogio.ts";
 import type { Assinatura, Barbeiro, Expediente, Ocupado, Plano, Servico } from "../tipos.ts";
 
 type Resposta<T> = { data: T; error: { code?: string; message: string } | null };
@@ -156,4 +156,40 @@ export async function planoDoCliente(
     (u) => cicloInicio(assinatura.inicio, doBanco(u.inicio).slice(0, 10)) === ciclo,
   ).length;
   return { plano: dados(plano) as unknown as Plano | null, assinatura, usadosNoCiclo };
+}
+
+/**
+ * Horários `marcado` do cliente que ainda não começaram, do mais próximo ao mais distante.
+ * Número sem cadastro: lista vazia. Barbeiro e serviços desativados continuam com nome.
+ */
+export async function carregarProximos(
+  db: SupabaseClient,
+  barbearia: { id: string; deslocamentoDias: number },
+  whatsapp: string,
+): Promise<{ id: string; inicio: string; min: number; barbeiroId: string; barbeiro: string; servicos: string[]; total: number }[]> {
+  const cliente = await acharCliente(db, barbearia.id, whatsapp);
+  if (!cliente) return [];
+  const nomes = (tabela: string) => db.from(tabela).select("id, nome").eq("barbearia_id", barbearia.id);
+  const [agendamentos, barbeiros, servicos] = await Promise.all([
+    db
+      .from("agendamentos")
+      .select("id, barbeiro_id, inicio, fim, total, servico_ids")
+      .eq("barbearia_id", barbearia.id)
+      .eq("cliente_id", cliente.id)
+      .eq("status", "marcado")
+      .gt("inicio", paraBanco(agoraDemo(barbearia.deslocamentoDias)))
+      .order("inicio"),
+    nomes("barbeiros"),
+    nomes("servicos"),
+  ]);
+  const nome = new Map([...(dados(barbeiros) ?? []), ...(dados(servicos) ?? [])].map((l) => [l.id as string, l.nome as string]));
+  return (dados(agendamentos) ?? []).map((a) => ({
+    id: a.id,
+    inicio: doBanco(a.inicio),
+    min: (Date.parse(a.fim) - Date.parse(a.inicio)) / 60_000,
+    barbeiroId: a.barbeiro_id,
+    barbeiro: nome.get(a.barbeiro_id)!,
+    servicos: (a.servico_ids as string[]).map((id) => nome.get(id)!),
+    total: Number(a.total),
+  }));
 }

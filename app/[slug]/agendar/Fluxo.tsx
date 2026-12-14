@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { folgaApos } from "@/lib/horarios";
-import { diaCurto, mascaraWhatsapp } from "@/lib/rotulos";
+import { diaCurto } from "@/lib/rotulos";
 import { somar } from "@/lib/servicos";
 import type { Barbeiro, Expediente, Ocupado, Servico } from "@/lib/tipos";
 import { Topo } from "../Topo";
@@ -13,6 +13,7 @@ import { Calendario } from "./Calendario";
 import { Confirmado } from "./Confirmado";
 import { EscolherBarbeiro } from "./EscolherBarbeiro";
 import { Horarios } from "./Horarios";
+import { NovoHorario, type Remarcacao } from "./NovoHorario";
 import { Servicos } from "./Servicos";
 
 type Passo = "barbeiro" | "dia" | "hora" | "servicos" | "dados";
@@ -32,22 +33,22 @@ export function Fluxo({
   servicos: Servico[];
   ocupacao: Ocupado[];
   agora: string;
-  remarcar?: { agendamentoId: string; whatsapp: string; servicoIds: string[]; barbeiroId: string };
+  /** Presente: move esse horário (mesmos serviços e duração) em vez de criar outro. */
+  remarcar?: Remarcacao;
 }) {
   // ponytail: os passos não entram no histórico do navegador; "Voltar" é o da tela.
   const [passo, setPasso] = useState<Passo>("barbeiro");
   // undefined: ainda não escolheu (nenhum cartão destacado ao abrir)
   const [escolhido, setEscolhido] = useState(remarcar?.barbeiroId);
-  const barbeiroId = escolhido ?? "qualquer";
+  // barbeiro que saiu da barbearia não pode deixar o calendário sem dia nenhum
+  const barbeiroId = barbeiros.some((b) => b.id === escolhido) ? escolhido! : "qualquer";
   const [dia, setDia] = useState("");
   const [hora, setHora] = useState("");
-  const [selecionados, setSelecionados] = useState<string[]>(
-    () => remarcar?.servicoIds.filter((id) => servicos.some((s) => s.id === id)) ?? [],
-  );
+  const [selecionados, setSelecionados] = useState<string[]>([]);
   const [enviando, setEnviando] = useState(false);
 
   const [dados, setDados] = useState<DadosCliente>(() => ({
-    whatsapp: mascaraWhatsapp(remarcar?.whatsapp ?? ""),
+    whatsapp: "",
     nome: "",
     nascimento: "",
     lembretes: true,
@@ -67,7 +68,14 @@ export function Fluxo({
     if (somar(selecionados, servicos).min > folgaEm(h)) setSelecionados([]);
     setHora(h);
     setRecado("");
-    setPasso("servicos");
+    setPasso(remarcar ? "dados" : "servicos");
+  }
+
+  function horarioTomado(mensagem: string) {
+    setRecado(mensagem);
+    setHora("");
+    setPasso("hora");
+    router.refresh();
   }
 
   // o refresh trouxe o catálogo sem um serviço escolhido: tira da escolha e volta para a lista
@@ -79,10 +87,16 @@ export function Fluxo({
 
   // a ocupação muda sob os pés (refresh depois de um 409): escolha que não cabe mais volta aos horários
   const semVaga =
-    (passo === "servicos" || passo === "dados") && folgaEm(hora) < Math.max(1, somar(selecionados, servicos).min);
+    (passo === "servicos" || passo === "dados") &&
+    folgaEm(hora) < (remarcar?.min ?? Math.max(1, somar(selecionados, servicos).min));
   const tela: Passo = semVaga ? "hora" : passo;
 
-  const voltar: Record<Exclude<Passo, "barbeiro">, Passo> = { dia: "barbeiro", hora: "dia", servicos: "hora", dados: "servicos" };
+  const voltar: Record<Exclude<Passo, "barbeiro">, Passo> = {
+    dia: "barbeiro",
+    hora: "dia",
+    servicos: "hora",
+    dados: remarcar ? "hora" : "servicos",
+  };
   const classeVoltar = "mt-4 self-start py-1 text-xs text-mute";
 
   if (marcado)
@@ -96,7 +110,8 @@ export function Fluxo({
             barbeiro={barbeiros.find((b) => b.id === marcado.agendamento.barbeiroId)?.nome ?? nomeBarbeiro}
             servicos={marcado.servicos}
             whatsapp={marcado.whatsapp}
-            lembretes={dados.lembretes}
+            // ao remarcar não perguntamos sobre lembretes: não prometer
+            lembretes={!remarcar && dados.lembretes}
           />
         </div>
       </main>
@@ -107,7 +122,7 @@ export function Fluxo({
       <div className="flex flex-1 flex-col px-4 pt-[18px] pb-6">
         <Topo nome={barbearia.nome} logoSvg={barbearia.logoSvg} />
         {tela === "barbeiro" ? (
-          <Link href={`/${slug}`} className={classeVoltar}>
+          <Link href={remarcar ? `/${slug}/meus-horarios?w=${remarcar.whatsapp}` : `/${slug}`} className={classeVoltar}>
             ← Voltar
           </Link>
         ) : (
@@ -123,6 +138,8 @@ export function Fluxo({
             ← Voltar
           </button>
         )}
+
+        {remarcar && tela !== "dados" && <p className="mt-2 text-xs text-mute">Remarcando: {remarcar.servicos}</p>}
 
         {(tela === "dia" || tela === "hora") && (
           <div className="mt-2 flex flex-wrap gap-1.5">
@@ -181,6 +198,7 @@ export function Fluxo({
             agora={agora}
             dia={dia}
             escolhida={hora}
+            min={remarcar?.min}
             onEscolher={escolherHora}
             onOutroDia={() => setPasso("dia")}
           />
@@ -200,7 +218,25 @@ export function Fluxo({
             }}
           />
         )}
-        {tela === "dados" && (
+        {tela === "dados" && remarcar && (
+          <NovoHorario
+            slug={slug}
+            remarcar={remarcar}
+            dia={dia}
+            hora={hora}
+            barbeiroId={barbeiroId}
+            barbeiro={nomeBarbeiro}
+            enviando={enviando}
+            onEnviando={setEnviando}
+            recado={recado}
+            onRecado={setRecado}
+            onConfirmado={(agendamento) =>
+              setMarcado({ agendamento, whatsapp: remarcar.whatsapp, servicos: remarcar.servicos })
+            }
+            onOcupado={horarioTomado}
+          />
+        )}
+        {tela === "dados" && !remarcar && (
           <Cadastro
             slug={slug}
             servicos={servicos}
@@ -217,12 +253,7 @@ export function Fluxo({
             recado={recado}
             onRecado={setRecado}
             onConfirmado={(agendamento, whatsapp, servicos) => setMarcado({ agendamento, whatsapp, servicos })}
-            onOcupado={(mensagem) => {
-              setRecado(mensagem);
-              setHora("");
-              setPasso("hora");
-              router.refresh();
-            }}
+            onOcupado={horarioTomado}
           />
         )}
       </div>
