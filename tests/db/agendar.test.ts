@@ -276,3 +276,22 @@ test("remarcar para outro ciclo recalcula o plano", () =>
     assert.deepEqual(await mudar(p.atual), ESGOTADO);
     assert.deepEqual(await gravado(), { usou_plano: false, total: 50 });
   }));
+
+test("novo agendamento não mexe nos lembretes dos anteriores", () =>
+  comLoja(async (t) => {
+    const barbeariaId = t.barbeariaId;
+    const [clienteId] = await criarClientes(db, barbeariaId, ["33998124471"]);
+    const primeiro = feito(await pedir(t, { cliente: { id: clienteId } }));
+    const sequencia = async (tipo: string, extra: Record<string, unknown>) => {
+      const automacaoId = await inserir("automacoes", { barbearia_id: barbeariaId, tipo, passos: [] });
+      return inserir("sequencias", {
+        barbearia_id: barbeariaId, automacao_id: automacaoId, cliente_id: clienteId, iniciada_em: hoje, ...extra,
+      });
+    };
+    const lembrete = await sequencia("lembrete", { referencia_id: primeiro.id, agendamento_id: primeiro.id });
+    const sumido = await sequencia("sumido", {});
+    const segundo = feito(await pedir(t, { hora: "11:00", cliente: { id: clienteId } }));
+    const ler = async (id: string) => (await db.from("sequencias").select("estado, agendamento_id").eq("id", id).single()).data;
+    assert.deepEqual(await ler(sumido), { estado: "voltou", agendamento_id: segundo.id });
+    assert.deepEqual(await ler(lembrete), { estado: "na_sequencia", agendamento_id: primeiro.id });
+  }));

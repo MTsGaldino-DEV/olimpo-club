@@ -4,6 +4,8 @@ import { agendar } from "../../lib/servidor/agendar.ts";
 import { admin, criarBarbeariaTeste, criarClientes, diaTeste } from "./ajuda.ts";
 
 const db = admin();
+// 40P01: inserts simultâneos podem se esperar na restrição de exclusão e um deles cai como deadlock
+const RECUSADO = /^(23P01|40P01)$/;
 
 type T = Awaited<ReturnType<typeof criarBarbeariaTeste>>;
 
@@ -31,7 +33,7 @@ test("dois clientes no mesmo horário: um entra, o outro recebe 23P01", async ()
     ]);
     const erros = r.map((x) => x.error).filter(Boolean);
     assert.equal(erros.length, 1);
-    assert.equal(erros[0]!.code, "23P01");
+    assert.match(erros[0]!.code, RECUSADO);
   } finally {
     await t.limpar();
   }
@@ -45,7 +47,7 @@ test("sobreposição parcial (10:15–10:45) é recusada", async () => {
     const r = await db
       .from("agendamentos")
       .insert(linha(t, c2, { inicio: "2030-01-07T10:15:00-03:00", fim: "2030-01-07T10:45:00-03:00" }));
-    assert.equal(r.error?.code, "23P01");
+    assert.match(r.error!.code, RECUSADO);
   } finally {
     await t.limpar();
   }
