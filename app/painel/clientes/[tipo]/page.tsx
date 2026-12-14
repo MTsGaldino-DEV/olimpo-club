@@ -9,10 +9,12 @@ import {
   carregarLista,
   LISTAS,
 } from "@/lib/servidor/painel-clientes";
+import { dadosResultados, lerPeriodo, quemVoltou } from "@/lib/servidor/resultados";
 import { Abas } from "../Abas";
 import { Configuracoes } from "../Configuracoes";
 import { Lateral } from "../Lateral";
 import { ListaClientes } from "../ListaClientes";
+import { ResultadosAutomacao, SeletorPeriodo } from "../Resultados";
 
 const SUBABAS = { clientes: "Clientes", resultados: "Resultados", configuracoes: "Configurações" };
 type Subaba = keyof typeof SUBABAS;
@@ -34,12 +36,15 @@ export default async function Automacao({
   const lista = LISTAS.find((l) => l === q.lista) ?? "revisar";
   const pagina = Math.max(1, Math.trunc(Number(q.p)) || 1);
   const hoje = agora.slice(0, 10);
+  const periodo = lerPeriodo(q.periodo);
 
-  const [clientes, ficha, exemplo] = await Promise.all([
+  const [clientes, ficha, exemplo, resultados] = await Promise.all([
     aba === "clientes" ? carregarLista(db, barbearia, a, lista, pagina) : null,
     aba === "clientes" ? carregarLateral(db, barbearia, a, q.c, lista) : null,
     aba === "configuracoes" ? carregarExemplo(db, barbearia, a.tipo, agora) : null,
+    aba === "resultados" ? dadosResultados(db, barbearia, a.tipo, periodo, agora) : null,
   ]);
+  const voltaram = resultados ? await quemVoltou(db, barbearia.id, resultados) : [];
 
   return (
     // 1.5rem do aviso de demonstração e 61px do cabeçalho: a lista e a ficha rolam separadas
@@ -67,11 +72,17 @@ export default async function Automacao({
         {clientes && (
           <ListaClientes automacao={a} lista={lista} pagina={pagina} atual={ficha?.clienteId} hoje={hoje} {...clientes} />
         )}
-        {/* Tarefa 22 */}
-        {aba === "resultados" && (
-          <p className="rounded-[14px] border border-dashed border-line p-6 text-center text-suave">
-            Os resultados desta automação ainda não estão disponíveis.
-          </p>
+        {resultados && (
+          <>
+            <SeletorPeriodo atual={periodo} url={(p) => `/painel/clientes/${a.tipo}?aba=resultados&periodo=${p}`} />
+            <ResultadosAutomacao
+              automacao={a}
+              d={resultados}
+              voltaram={voltaram}
+              agora={agora}
+              retornoDias={barbearia.retornoDias}
+            />
+          </>
         )}
         {aba === "configuracoes" && (
           // a chave descarta o que não foi salvo ao trocar de automação
