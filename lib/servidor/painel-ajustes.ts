@@ -1,6 +1,7 @@
-// Ajustes do painel: serviços e combos, barbeiros e expediente. Como em painel-agenda.ts: o cliente tem a
+// Ajustes do painel: dados da barbearia, senha, serviços e combos, barbeiros e expediente. Como em painel-agenda.ts: o cliente tem a
 // sessão do dono (vale a RLS), a barbearia vem da sessão e o resto chega do navegador, conferido aqui.
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { logoDe } from "../nova-barbearia.ts";
 import { agoraDemo, paraBanco } from "../relogio.ts";
 import type { Barbeiro, Expediente, Servico } from "../tipos.ts";
 import { achado, dados } from "./carregar.ts";
@@ -148,4 +149,55 @@ export async function gravarExpediente(db: SupabaseClient, barbeariaId: string, 
   const expediente = Object.fromEntries(dias.map((v, d) => [d, v])) as Expediente;
   const mudadas = achado(await db.from("barbearias").update({ expediente }).eq("id", barbeariaId).select("id"));
   return mudadas?.length ? { ok: true } : recusa("Barbearia não encontrada.");
+}
+
+/** Os links viram os da página pública; o logo é refeito e o `slug` não muda. */
+export async function gravarDados(db: SupabaseClient, barbeariaId: string, pedido: unknown): Promise<Resposta> {
+  const p = objeto(pedido);
+  const nome = texto(p.nome, 60);
+  if (!nome) return recusa("O nome vai de 1 a 60 caracteres.");
+  const opcional = (v: unknown, max: number) => (typeof v === "string" && v.trim().length <= max ? v.trim() : null);
+  const [cidade, endereco] = [opcional(p.cidade, 60), opcional(p.endereco, 120)];
+  if (cidade === null) return recusa("A cidade vai até 60 caracteres.");
+  if (endereco === null) return recusa("O endereço vai até 120 caracteres.");
+  // a cor entra em `style` e no SVG do logo: só #rrggbb
+  const cor = typeof p.cor === "string" && /^#[0-9a-f]{6}$/i.test(p.cor) ? p.cor.toLowerCase() : null;
+  if (!cor) return recusa("Cor inválida.");
+  const links: { rotulo: string; url: string }[] = [];
+  for (const [rotulo, valor] of [["Instagram", p.instagram], ["Como chegar", p.mapa]] as const) {
+    const url = opcional(valor, 300);
+    // viram `href` na página pública: nada de `javascript:` e afins
+    if (url === null || (url && !(url.startsWith("https://") && URL.canParse(url))))
+      return recusa(`O link de “${rotulo}” fica em branco ou começa com https://.`);
+    if (url) links.push({ rotulo, url });
+  }
+  const linha = { nome, cidade, endereco, cor, logo_svg: logoDe(nome, cor), links };
+  const mudadas = achado(await db.from("barbearias").update(linha).eq("id", barbeariaId).select("id"));
+  return mudadas?.length ? { ok: true } : recusa("Barbearia não encontrada.");
+}
+
+export type PedidoDados = { nome: string; cidade: string; endereco: string; cor: string; instagram: string; mapa: string };
+export type PedidoSenha = { atual: string; nova: string; confirma: string };
+
+/** `db` é o cliente com a sessão do dono: a conta é a da sessão, nunca uma vinda do navegador. */
+export async function trocarSenha(db: SupabaseClient, barbearia: { demo: boolean }, pedido: unknown): Promise<Resposta> {
+  // o login da demonstração é recriado pelo script de seed: não muda pela tela
+  if (barbearia.demo) return recusa("A senha da demonstração não pode ser trocada.");
+  const { atual, nova, confirma } = objeto(pedido);
+  if (typeof atual !== "string" || !atual) return recusa("Digite a senha atual.");
+  // 72 é o limite do Supabase
+  if (typeof nova !== "string" || nova.length < 8 || nova.length > 72) return recusa("A senha nova vai de 8 a 72 caracteres.");
+  if (nova !== confirma) return recusa("A confirmação não é igual à senha nova.");
+  const email = (await db.auth.getClaims()).data?.claims.email;
+  if (!email) return recusa("Entre de novo para trocar a senha.");
+
+  // entrar de novo é o que confere a senha atual
+  const entrada = await db.auth.signInWithPassword({ email, password: atual });
+  if (entrada.error?.code === "invalid_credentials") return recusa("A senha atual não confere.");
+  if (entrada.error) throw new Error(`signInWithPassword: ${entrada.error.message}`);
+  const r = await db.auth.updateUser({ password: nova, current_password: atual });
+  if (r.error?.code === "same_password") return recusa("A senha nova é igual à atual.");
+  if (r.error?.code === "weak_password") return recusa("Senha fraca demais. Escolha outra.");
+  if (r.error) throw new Error(`updateUser: ${r.error.message}`);
+  return { ok: true };
 }

@@ -2,6 +2,8 @@ import { ArrowRight } from "lucide-react";
 import Link from "next/link";
 import { situacaoDoDia } from "@/lib/horarios";
 import { hojeDemo } from "@/lib/relogio";
+import { carregarCatalogo } from "@/lib/servidor/carregar";
+import { criarAdmin } from "@/lib/supabase/admin";
 import { barbeariaDoSlug } from "./barbearia";
 import { Indisponivel } from "./Indisponivel";
 import { Topo } from "./Topo";
@@ -13,6 +15,8 @@ const FUNDO =
 export default async function Biolink({ params }: { params: Promise<{ slug: string }> }) {
   const b = await barbeariaDoSlug((await params).slug);
   if (!b.ativa) return <Indisponivel />;
+  const { barbeiros, servicos } = await carregarCatalogo(criarAdmin(), b.id);
+  const agendaPronta = barbeiros.length > 0 && servicos.length > 0;
   // o dono edita os links: só entra endereço http(s), nunca `javascript:` e afins
   const links = b.links.filter((l) => /^https?:\/\//i.test(l.url));
   return (
@@ -23,20 +27,25 @@ export default async function Biolink({ params }: { params: Promise<{ slug: stri
         Garanta sua <em className="text-accent not-italic">cadeira</em>
       </h1>
       <p className="mt-1.5 text-[12.5px] leading-[1.45] text-mute">
-        Escolha o barbeiro, o dia e o horário. Leva menos de um minuto.
+        {agendaPronta
+          ? "Escolha o barbeiro, o dia e o horário. Leva menos de um minuto."
+          : "A agenda online ainda está sendo preparada."}
       </p>
       <p className="mt-3.5 flex flex-wrap gap-x-2 text-xs text-mute">
-        <b className="text-accent">★ {b.nota.toFixed(1).replace(".", ",")}</b>
+        {b.avaliacoes > 0 && <b className="text-accent">★ {b.nota.toFixed(1).replace(".", ",")}</b>}
         <span>
-          {b.avaliacoes} avaliações · {situacaoDoDia(b.expediente, hojeDemo(b.deslocamentoDias))}
+          {b.avaliacoes > 0 && `${b.avaliacoes} avaliações · `}
+          {situacaoDoDia(b.expediente, hojeDemo(b.deslocamentoDias))}
         </span>
       </p>
 
-      <Link href={`/${b.slug}/agendar`} className={`${botao} mt-5 bg-accent font-bold text-ink`}>
-        Agendar horário
-        <ArrowRight aria-hidden className="size-4" />
-      </Link>
-      <Link href={`/${b.slug}/meus-horarios`} className={`${botao} mt-2.5 border border-white/10 font-semibold`}>
+      {agendaPronta && (
+        <Link href={`/${b.slug}/agendar`} className={`${botao} mt-5 bg-accent font-bold text-ink`}>
+          Agendar horário
+          <ArrowRight aria-hidden className="size-4" />
+        </Link>
+      )}
+      <Link href={`/${b.slug}/meus-horarios`} className={`${botao} ${agendaPronta ? "mt-2.5" : "mt-5"} border border-white/10 font-semibold`}>
         Meus horários
       </Link>
 

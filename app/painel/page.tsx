@@ -12,6 +12,7 @@ import { Encaixar } from "./agenda/Encaixar";
 import { Lateral } from "./agenda/Lateral";
 import { Lista } from "./agenda/Lista";
 import { Semana } from "./agenda/Semana";
+import { PrimeirosPassos } from "./PrimeirosPassos";
 
 const botao = "rounded-[10px] border border-line bg-card px-3 py-1.5 text-xs font-semibold";
 const seta = "rounded-md p-1 text-suave hover:bg-bg";
@@ -20,6 +21,9 @@ export default async function Agenda({ searchParams }: { searchParams: Promise<R
   const { db, barbearia, agora } = await barbeariaDoDono();
   const hoje = agora.slice(0, 10);
   const { barbeiros, servicos } = await carregarCatalogo(db, barbearia.id);
+  // barbearia real recém-criada: sem barbeiro ou serviço não há o que agendar
+  if (!barbearia.demo && (!barbeiros.length || !servicos.length))
+    return <PrimeirosPassos slug={barbearia.slug} temBarbeiro={barbeiros.length > 0} temServico={servicos.length > 0} />;
   const ids = barbeiros.map((b) => b.id);
   const filtro = lerFiltro(await searchParams, hoje, ids);
   const semana = semanaDe(filtro.dia);

@@ -62,6 +62,9 @@ export async function carregarBarbearia(
   return { ...resto, logoSvg: logo_svg, deslocamentoDias: deslocamento_dias, retornoDias: retorno_dias };
 }
 
+/** Endereço público de uma barbearia real; `SITE_URL` é definida na hospedagem. */
+export const linkDaBarbearia = (slug: string) => `${process.env.SITE_URL ?? "http://localhost:3000"}/${slug}`;
+
 const COLUNAS_PLANO = "id, nome, preco, tipo, cortesMes:cortes_mes, servicoIds:servico_ids";
 
 export async function carregarCatalogo(

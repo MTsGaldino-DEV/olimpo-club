@@ -5,9 +5,13 @@ import { barbeariaDoDono } from "@/lib/servidor/painel";
 import {
   arquivarDoCatalogo,
   gravarBarbeiro,
+  gravarDados,
   gravarExpediente,
   gravarServico,
+  trocarSenha,
   type PedidoBarbeiro,
+  type PedidoDados,
+  type PedidoSenha,
   type PedidoServico,
 } from "@/lib/servidor/painel-ajustes";
 import type { Expediente } from "@/lib/tipos";
@@ -36,4 +40,14 @@ export async function salvarBarbeiro(b: PedidoBarbeiro) {
 export async function salvarExpediente(exp: Expediente) {
   const { db, barbearia } = await barbeariaDoDono();
   return reler(await gravarExpediente(db, barbearia.id, exp));
+}
+
+export async function salvarDados(d: PedidoDados) {
+  const { db, barbearia } = await barbeariaDoDono();
+  return reler(await gravarDados(db, barbearia.id, d));
+}
+
+export async function mudarSenha(s: PedidoSenha) {
+  const { db, barbearia } = await barbeariaDoDono();
+  return trocarSenha(db, barbearia, s);
 }

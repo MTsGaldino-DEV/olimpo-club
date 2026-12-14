@@ -9,7 +9,7 @@ import { agoraDemo, diasEntre, doBanco, paraBanco } from "../relogio.ts";
 import { ehSumido, ritmo } from "../ritmo.ts";
 import { aoEvento, devido, lembreteDevido, podeIniciar, type EstadoSeq } from "../sequencia.ts";
 import type { Ocupado, Passo, PassoLembrete, Modo, TipoAutomacao } from "../tipos.ts";
-import { carregarBarbearia, carregarOcupacao, dados, todas, type BarbeariaDados } from "./carregar.ts";
+import { carregarBarbearia, carregarOcupacao, dados, todas, type BarbeariaDados, linkDaBarbearia } from "./carregar.ts";
 
 type Barbearia = Pick<BarbeariaDados, "id" | "slug" | "expediente" | "demo">;
 export type Automacao = {
@@ -160,7 +160,7 @@ function montarCampos(base: Base, barbearia: Barbearia, cliente: Cliente, agora:
     ...(proximo && camposDoAgendamento(base, proximo)),
     nome: cliente.nome.split(" ")[0],
     // o endereço da demonstração é fictício
-    link: `${barbearia.demo ? ORIGEM : (process.env.SITE_URL ?? "http://localhost:3000")}/${barbearia.slug}`,
+    link: barbearia.demo ? `${ORIGEM}/${barbearia.slug}` : linkDaBarbearia(barbearia.slug),
     ...(barbeiro && { barbeiro: barbeiro.nome }),
     ...(ultima && {
       ultimo_servico: camposDoAgendamento(base, ultima).servicos,

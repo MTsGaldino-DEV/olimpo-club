@@ -2,13 +2,15 @@ import { headers } from "next/headers";
 import { brl } from "@/lib/horarios";
 import { duracao } from "@/lib/rotulos";
 import { economiaDoCombo } from "@/lib/servicos";
-import { carregarCatalogo } from "@/lib/servidor/carregar";
+import { carregarCatalogo, linkDaBarbearia } from "@/lib/servidor/carregar";
 import { barbeariaDoDono } from "@/lib/servidor/painel";
 import { carregarBarbeiros } from "@/lib/servidor/painel-ajustes";
 import { PlanoBotao } from "../assinantes/PlanoBotao";
 import { BarbeiroBotao } from "./BarbeiroBotao";
 import { CopiarLink } from "./CopiarLink";
+import { DadosForm } from "./DadosForm";
 import { ExpedienteForm } from "./ExpedienteForm";
+import { SenhaForm } from "./SenhaForm";
 import { ArquivarBotao, ServicoBotao } from "./ServicoBotoes";
 
 const caixa = "rounded-[14px] border border-line bg-card p-3.5";
@@ -21,19 +23,26 @@ export default async function Ajustes() {
     carregarBarbeiros(db, barbearia.id),
     headers(),
   ]);
+  // na demonstração o link aponta para onde o painel está aberto; na real, para o endereço do site
   const origem = `${pedido.get("x-forwarded-proto") ?? "http"}://${pedido.get("x-forwarded-host") ?? pedido.get("host")}`;
+  const link = barbearia.demo ? `${origem}/${barbearia.slug}` : linkDaBarbearia(barbearia.slug);
   const simples = servicos.filter((s) => !s.itens);
 
   return (
     <div className="max-w-[900px] px-5 py-[18px]">
       <h1 className="mb-3.5 font-display text-lg font-extrabold">Ajustes</h1>
       <div className="grid gap-3.5">
-        <section className={caixa}>
+        <section id="link" className={caixa}>
           <h2 className={`${titulo} mb-2`}>Link de agendamento</h2>
-          <CopiarLink link={`${origem}/${barbearia.slug}`} />
+          <CopiarLink link={link} />
         </section>
 
-        <section className={caixa}>
+        <section id="dados" className={caixa}>
+          <h2 className={`${titulo} mb-2`}>Dados da barbearia</h2>
+          <DadosForm barbearia={barbearia} />
+        </section>
+
+        <section id="servicos" className={caixa}>
           <div className="flex items-center gap-2">
             <h2 className={`${titulo} mr-auto`}>Serviços e combos</h2>
             <ServicoBotao combo={false} simples={simples} />
@@ -67,7 +76,7 @@ export default async function Ajustes() {
           </ul>
         </section>
 
-        <section className={caixa}>
+        <section id="barbeiros" className={caixa}>
           <div className="flex items-center gap-2">
             <h2 className={`${titulo} mr-auto`}>Barbeiros</h2>
             <BarbeiroBotao />
@@ -84,7 +93,7 @@ export default async function Ajustes() {
           </ul>
         </section>
 
-        <section className={caixa}>
+        <section id="expediente" className={caixa}>
           <h2 className={`${titulo} mb-2`}>Expediente</h2>
           <ExpedienteForm expediente={barbearia.expediente} />
         </section>
@@ -96,6 +105,13 @@ export default async function Ajustes() {
             <div className="grid justify-start">
               <PlanoBotao servicos={simples} texto="Criar plano" />
             </div>
+          </section>
+        )}
+
+        {!barbearia.demo && (
+          <section className={caixa}>
+            <h2 className={`${titulo} mb-2`}>Trocar senha</h2>
+            <SenhaForm />
           </section>
         )}
       </div>

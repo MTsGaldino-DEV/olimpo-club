@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { addDias, limparWhatsapp } from "@/lib/horarios";
 import { agoraDemo } from "@/lib/relogio";
 import { carregarCatalogo, carregarOcupacao, carregarProximos } from "@/lib/servidor/carregar";
@@ -17,6 +18,8 @@ export default async function Agendar({
   const b = await barbeariaDoSlug((await params).slug); // já espera o pedido: o "agora" é por acesso
   if (!b.ativa) return <Indisponivel />;
   const db = criarAdmin();
+  const { barbeiros, servicos } = await carregarCatalogo(db, b.id);
+  if (!barbeiros.length || !servicos.length) redirect(`/${b.slug}`);
   const agora = agoraDemo(b.deslocamentoDias);
   const hoje = agora.slice(0, 10);
 
@@ -38,11 +41,8 @@ export default async function Agendar({
       </main>
     );
 
-  const [{ barbeiros, servicos }, ocupacao] = await Promise.all([
-    carregarCatalogo(db, b.id),
-    // o horário que está sendo movido não ocupa a agenda dele mesmo
-    carregarOcupacao(db, b.id, hoje, addDias(hoje, 60), alvo?.id),
-  ]);
+  // o horário que está sendo movido não ocupa a agenda dele mesmo
+  const ocupacao = await carregarOcupacao(db, b.id, hoje, addDias(hoje, 60), alvo?.id);
   // página pública: vai para o navegador só o que as telas desenham (ocupação sem cliente)
   return (
     <Fluxo

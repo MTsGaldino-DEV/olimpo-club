@@ -11,8 +11,10 @@ import {
   arquivarDoCatalogo,
   carregarBarbeiros,
   gravarBarbeiro,
+  gravarDados,
   gravarExpediente,
   gravarServico,
+  trocarSenha,
 } from "../../lib/servidor/painel-ajustes.ts";
 import { carregarNumeros } from "../../lib/servidor/painel-numeros.ts";
 import { admin, criarBarbeariaTeste, criarClientes, diaTeste, publico } from "./ajuda.ts";
@@ -291,4 +293,92 @@ test("arquivar: o último serviço avulso fica, para o agendamento ter o que ofe
   assert.equal(r.ok, false);
   assert.match(r.mensagem!, /pelo menos um serviço/);
   assert.equal((await porNome("servicos", "Pezinho")).ativo, true);
+});
+
+const ficha = (mudanca: Record<string, unknown> = {}) => ({
+  nome: "Navalha de Ouro",
+  cidade: "Valadares",
+  endereco: "Rua A, 10",
+  cor: "#2fb57d",
+  instagram: "https://instagram.com/navalha",
+  mapa: "",
+  ...mudanca,
+});
+
+test("dados: recusa nome, cor e link inválidos sem gravar nada", async () => {
+  const antes = await linha("barbearias", loja.barbeariaId);
+  for (const ruim of [
+    { nome: " " },
+    { nome: "x".repeat(61) },
+    { nome: 7 },
+    { cidade: "x".repeat(61) },
+    { cidade: null },
+    { endereco: "x".repeat(121) },
+    { cor: "red" },
+    { cor: "#fff" },
+    { cor: "#2fb57d;x" },
+    { instagram: "javascript:alert(1)" },
+    { instagram: "http://instagram.com/x" },
+    { instagram: "https://" },
+    { mapa: "javascript:alert(1)" },
+    { mapa: `https://x.com/${"a".repeat(300)}` },
+    { mapa: undefined },
+  ])
+    assert.equal((await gravarDados(dono, loja.barbeariaId, ficha(ruim))).ok, false, JSON.stringify(ruim));
+  assert.equal((await gravarDados(dono, loja.barbeariaId, null)).ok, false);
+  assert.deepEqual(await linha("barbearias", loja.barbeariaId), antes);
+});
+
+test("dados: grava, o logo passa a ter a cor nova e o endereço da página não muda", async () => {
+  assert.deepEqual(await gravarDados(dono, loja.barbeariaId, ficha({ nome: "  Navalha de Ouro ", cor: "#2FB57D", slug: "outro" })), {
+    ok: true,
+  });
+  const b = await linha("barbearias", loja.barbeariaId);
+  assert.deepEqual([b.nome, b.cidade, b.endereco, b.cor], ["Navalha de Ouro", "Valadares", "Rua A, 10", "#2fb57d"]);
+  assert.match(b.logo_svg, /fill="#2fb57d"/);
+  assert.match(b.logo_svg, />NO<\/text>/);
+  assert.equal(b.slug, loja.slug);
+  assert.deepEqual(b.links, [{ rotulo: "Instagram", url: "https://instagram.com/navalha" }]);
+
+  // campos opcionais em branco limpam
+  const vazio = ficha({ cidade: "", endereco: "", instagram: "", mapa: " https://maps.example.com/x " });
+  assert.deepEqual(await gravarDados(dono, loja.barbeariaId, vazio), { ok: true });
+  const depois = await linha("barbearias", loja.barbeariaId);
+  assert.deepEqual([depois.cidade, depois.endereco], ["", ""]);
+  assert.deepEqual(depois.links, [{ rotulo: "Como chegar", url: "https://maps.example.com/x" }]);
+
+  // barbearia de outro dono: a RLS não deixa gravar
+  assert.equal((await gravarDados(dono, outra.barbeariaId, ficha())).ok, false);
+  assert.equal((await linha("barbearias", outra.barbeariaId)).nome, "Barbearia de teste");
+});
+
+test("senha: confere a atual, pede 8+ e confirmação, e é recusada na demonstração", async () => {
+  const email = `senha-${randomUUID().slice(0, 8)}@teste.local`;
+  const r = await db.auth.admin.createUser({ email, password: senha, email_confirm: true });
+  assert.equal(r.error, null);
+  usuarios.push(r.data.user!.id);
+  const sessao = publico();
+  assert.equal((await sessao.auth.signInWithPassword({ email, password: senha })).error, null);
+  const visitante = publico(); // um só: cada `publico()` consulta o `supabase status`
+  const entra = async (password: string) => !(await visitante.auth.signInWithPassword({ email, password })).error;
+  const nova = "senha-nova-456";
+  const pedido = { atual: senha, nova, confirma: nova };
+
+  assert.equal((await trocarSenha(sessao, { demo: true }, pedido)).ok, false);
+  for (const ruim of [
+    { atual: "errada-123" },
+    { atual: "" },
+    { atual: 7 },
+    { nova: "1234567", confirma: "1234567" },
+    { nova: "x".repeat(73), confirma: "x".repeat(73) },
+    { confirma: "senha-nova-457" },
+    { nova: senha, confirma: senha },
+  ])
+    assert.equal((await trocarSenha(sessao, { demo: false }, { ...pedido, ...ruim })).ok, false, JSON.stringify(ruim));
+  assert.equal((await trocarSenha(sessao, { demo: false }, null)).ok, false);
+  assert.equal(await entra(senha), true);
+
+  assert.deepEqual(await trocarSenha(sessao, { demo: false }, pedido), { ok: true });
+  assert.equal(await entra(nova), true);
+  assert.equal(await entra(senha), false);
 });
