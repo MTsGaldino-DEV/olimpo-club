@@ -1,0 +1,76 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { admin, criarBarbeariaTeste, criarClientes } from "./ajuda.ts";
+
+const db = admin();
+
+type T = Awaited<ReturnType<typeof criarBarbeariaTeste>>;
+
+function linha(t: T, clienteId: string, o: { barbeiro?: 0 | 1; inicio?: string; fim?: string } = {}) {
+  return {
+    barbearia_id: t.barbeariaId,
+    barbeiro_id: t.barbeiroIds[o.barbeiro ?? 0],
+    cliente_id: clienteId,
+    inicio: o.inicio ?? "2030-01-07T10:00:00-03:00",
+    fim: o.fim ?? "2030-01-07T10:30:00-03:00",
+    servico_ids: [t.servicoIds.corte],
+    total: 50,
+    origem: "cliente",
+    criado_em: "2030-01-01T10:00:00-03:00",
+  };
+}
+
+test("dois clientes no mesmo horário: um entra, o outro recebe 23P01", async () => {
+  const t = await criarBarbeariaTeste(db);
+  try {
+    const [c1, c2] = await criarClientes(db, t.barbeariaId, ["33911110001", "33911110002"]);
+    const r = await Promise.all([
+      db.from("agendamentos").insert(linha(t, c1)),
+      db.from("agendamentos").insert(linha(t, c2)),
+    ]);
+    const erros = r.map((x) => x.error).filter(Boolean);
+    assert.equal(erros.length, 1);
+    assert.equal(erros[0]!.code, "23P01");
+  } finally {
+    await t.limpar();
+  }
+});
+
+test("sobreposição parcial (10:15–10:45) é recusada", async () => {
+  const t = await criarBarbeariaTeste(db);
+  try {
+    const [c1, c2] = await criarClientes(db, t.barbeariaId, ["33911110001", "33911110002"]);
+    assert.equal((await db.from("agendamentos").insert(linha(t, c1))).error, null);
+    const r = await db
+      .from("agendamentos")
+      .insert(linha(t, c2, { inicio: "2030-01-07T10:15:00-03:00", fim: "2030-01-07T10:45:00-03:00" }));
+    assert.equal(r.error?.code, "23P01");
+  } finally {
+    await t.limpar();
+  }
+});
+
+test("outro barbeiro no mesmo horário entra", async () => {
+  const t = await criarBarbeariaTeste(db);
+  try {
+    const [c1, c2] = await criarClientes(db, t.barbeariaId, ["33911110001", "33911110002"]);
+    assert.equal((await db.from("agendamentos").insert(linha(t, c1))).error, null);
+    assert.equal((await db.from("agendamentos").insert(linha(t, c2, { barbeiro: 1 }))).error, null);
+  } finally {
+    await t.limpar();
+  }
+});
+
+test("depois de cancelar o primeiro, o mesmo horário entra", async () => {
+  const t = await criarBarbeariaTeste(db);
+  try {
+    const [c1, c2] = await criarClientes(db, t.barbeariaId, ["33911110001", "33911110002"]);
+    const a = await db.from("agendamentos").insert(linha(t, c1)).select("id").single();
+    assert.equal(a.error, null);
+    const u = await db.from("agendamentos").update({ status: "cancelado" }).eq("id", a.data!.id);
+    assert.equal(u.error, null);
+    assert.equal((await db.from("agendamentos").insert(linha(t, c2))).error, null);
+  } finally {
+    await t.limpar();
+  }
+});
