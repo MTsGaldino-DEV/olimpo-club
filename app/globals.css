@@ -35,4 +35,8 @@
     @apply font-sans;
     -webkit-text-size-adjust: 100%;
   }
+  :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
 }

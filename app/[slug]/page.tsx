@@ -3,6 +3,7 @@ import Link from "next/link";
 import { situacaoDoDia } from "@/lib/horarios";
 import { hojeDemo } from "@/lib/relogio";
 import { barbeariaDoSlug } from "./barbearia";
+import { Topo } from "./Topo";
 
 const botao = "flex h-[52px] items-center justify-center gap-2 rounded-2xl text-[15px]";
 const FUNDO =
@@ -14,17 +15,7 @@ export default async function Biolink({ params }: { params: Promise<{ slug: stri
   const links = b.links.filter((l) => /^https?:\/\//i.test(l.url));
   return (
     <main className="flex flex-1 flex-col px-[18px] pt-[18px] pb-7" style={{ backgroundImage: FUNDO }}>
-      <div className="flex items-center gap-2.5">
-        {b.logoSvg && (
-          // o SVG é texto editável: como imagem, script dentro dele não roda
-          // eslint-disable-next-line @next/next/no-img-element
-          <img src={`data:image/svg+xml,${encodeURIComponent(b.logoSvg)}`} alt="" className="size-[34px] rounded-full" />
-        )}
-        <p className="text-sm font-bold">
-          {b.nome}
-          <span className="block text-[11px] font-normal text-mute">{b.cidade}</span>
-        </p>
-      </div>
+      <Topo nome={b.nome} logoSvg={b.logoSvg} cidade={b.cidade} />
 
       <h1 className="mt-auto pt-10 font-display text-[38px] leading-[1.05] font-extrabold">
         Garanta sua <em className="text-accent not-italic">cadeira</em>

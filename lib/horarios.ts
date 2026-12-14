@@ -21,7 +21,7 @@ export function addDias(dia: string, n: number): string {
 export const diaSemana = (dia: string) => paraData(dia).getUTCDay();
 export const DIAS_CURTOS = ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"];
 
-const horaCurta = (min: number) => `${dois(Math.floor(min / 60))}h${min % 60 ? dois(min % 60) : ""}`;
+export const horaCurta = (min: number) => `${dois(Math.floor(min / 60))}h${min % 60 ? dois(min % 60) : ""}`;
 
 /** "Aberto hoje até 19h" ou "Fechado hoje · abre ter às 09h". Olha só o dia, não a hora. */
 export function situacaoDoDia(exp: Expediente, dia: string): string {
