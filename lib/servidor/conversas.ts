@@ -90,7 +90,7 @@ export async function receberMensagem(
     } catch (e) {
       // a mensagem já está gravada: sem resposta do agente, alguém precisa ver
       console.error("agente:", e);
-      await mudarEstado(db, conversa.id, "precisa_voce", "O agente falhou: responda pelo painel");
+      await mudarEstado(db, conversa.id, "precisa_voce", "O agente falhou: responda pelo painel", "agente");
     }
   }
   return { conversaId: conversa.id };
@@ -173,8 +173,16 @@ export async function enviarDaBarbearia(
   return { ok: true };
 }
 
-export async function mudarEstado(db: SupabaseClient, conversaId: string, estado: Estado, motivo?: string): Promise<void> {
-  dados(await db.from("conversas").update({ estado, motivo: motivo ?? null }).eq("id", conversaId));
+/** Com `de`, só muda se a conversa ainda estiver nesse estado (o dono pode ter assumido). False: não mudou. */
+export async function mudarEstado(
+  db: SupabaseClient,
+  conversaId: string,
+  estado: Estado,
+  motivo?: string,
+  de?: Estado,
+): Promise<boolean> {
+  const q = db.from("conversas").update({ estado, motivo: motivo ?? null }).eq("id", conversaId);
+  return !!dados(await (de ? q.eq("estado", de) : q).select("id"))?.length;
 }
 
 // --- ações do painel: argumentos vindos do navegador ---
