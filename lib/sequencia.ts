@@ -59,3 +59,28 @@ export function lembreteDevido(passoFeito: number, inicio: string, agora: string
   }
   return null;
 }
+
+/**
+ * A próxima mensagem de uma sequência aberta e quando ela sai ("YYYY-MM-DDTHH:mm"); `devido`: já está na hora.
+ * Com `inicio` (o atendimento) é lembrete, com os passos do mais distante ao mais próximo. Null: nada a enviar.
+ */
+export function proximoEnvio(
+  s: Omit<Seq, "estado">,
+  passos: (Passo | PassoLembrete)[],
+  horario: string,
+  agora: string,
+  inicio?: string,
+): { passo: number; quando: string; devido: boolean } | null {
+  if (inicio) {
+    if (agora >= inicio) return null;
+    const atual = lembreteDevido(s.passoFeito, inicio, agora, passos as PassoLembrete[]);
+    if (atual) return { passo: atual, quando: agora, devido: true };
+    const passo = passos[s.passoFeito] as PassoLembrete | undefined;
+    return passo ? { passo: s.passoFeito + 1, quando: menosHoras(inicio, passo.antesHoras), devido: false } : null;
+  }
+  const passo = passos[s.passoFeito] as Passo | undefined;
+  if (!passo) return null;
+  const hoje = agora.slice(0, 10);
+  const dia = addDias(s.ultimoEnvio ?? s.iniciadaEm, passo.aposDias);
+  return { passo: s.passoFeito + 1, quando: `${dia > hoje ? dia : hoje}T${horario}`, devido: dia <= hoje };
+}

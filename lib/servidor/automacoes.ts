@@ -12,7 +12,7 @@ import type { Ocupado, Passo, PassoLembrete, Modo, TipoAutomacao } from "../tipo
 import { carregarBarbearia, carregarOcupacao, dados, todas, type BarbeariaDados } from "./carregar.ts";
 
 type Barbearia = Pick<BarbeariaDados, "id" | "slug" | "expediente">;
-type Automacao = {
+export type Automacao = {
   id: string;
   tipo: TipoAutomacao;
   ligada: boolean;
@@ -32,7 +32,7 @@ type Cliente = { id: string; nome: string; nascimento: string | null; lembretes:
 /** `inicio` já em texto local. */
 type Marcacao = { id: string; barbeiro_id: string; cliente_id: string; inicio: string; status: string; servico_ids: string[] };
 type Assinatura = { id: string; cliente_id: string; plano_id: string; vence_em: string; situacao: "ativa" | "cancelada" };
-type Rascunho = { passo: number; texto: string; mimo: string | null; editada: boolean; programadoPara: string | null };
+export type Rascunho = { passo: number; texto: string; mimo: string | null; editada: boolean; programadoPara: string | null };
 type Sequencia = {
   id: string;
   automacao_id: string;
@@ -112,16 +112,8 @@ function camposDoAgendamento(base: Base, m: Marcacao): Record<string, string> {
   };
 }
 
-/** Campo sem valor não entra: `preencher` deixa o `{campo}` como está. */
-function montarCampos(base: Base, barbearia: Barbearia, cliente: Cliente, agora: string): Record<string, string> {
-  const hoje = agora.slice(0, 10);
-  const marcacoes = base.porCliente.get(cliente.id) ?? [];
-  const visitas = visitasDe(marcacoes, agora);
-  const ultima = visitas.at(-1);
-  const proximo = marcacoes.find((m) => m.status === "marcado" && m.inicio >= agora);
-
-  // o barbeiro ativo que mais atendeu; no empate, o mais recente
-  const ativos = base.barbeiros.filter((b) => b.ativo);
+/** O barbeiro ativo que mais atendeu; no empate, o mais recente. `visitas` em ordem de data. */
+export function barbeiroDeCostume(visitas: { barbeiro_id: string }[], ativos: { id: string }[]): string | undefined {
   const vezes = new Map<string, number>();
   let preferido: string | undefined;
   for (const v of visitas) {
@@ -130,7 +122,20 @@ function montarCampos(base: Base, barbearia: Barbearia, cliente: Cliente, agora:
     vezes.set(v.barbeiro_id, n);
     if (!preferido || n >= vezes.get(preferido)!) preferido = v.barbeiro_id;
   }
-  const barbeiro = ativos.find((b) => b.id === (preferido ?? proximo?.barbeiro_id)) ?? ativos[0];
+  return preferido;
+}
+
+/** Campo sem valor não entra: `preencher` deixa o `{campo}` como está. */
+function montarCampos(base: Base, barbearia: Barbearia, cliente: Cliente, agora: string): Record<string, string> {
+  const hoje = agora.slice(0, 10);
+  const marcacoes = base.porCliente.get(cliente.id) ?? [];
+  const visitas = visitasDe(marcacoes, agora);
+  const ultima = visitas.at(-1);
+  const proximo = marcacoes.find((m) => m.status === "marcado" && m.inicio >= agora);
+
+  const ativos = base.barbeiros.filter((b) => b.ativo);
+  const preferido = barbeiroDeCostume(visitas, ativos) ?? proximo?.barbeiro_id;
+  const barbeiro = ativos.find((b) => b.id === preferido) ?? ativos[0];
 
   const livres: string[] = [];
   for (let n = 0; barbeiro && n < 14 && livres.length < 2; n++) {
@@ -166,6 +171,48 @@ export async function camposDoCliente(
   const [cliente] = base.clientes;
   if (!cliente) throw new Error("Cliente não encontrado.");
   return montarCampos(base, barbearia, cliente, agora);
+}
+
+/** O passo `numero` de uma sequência preenchido com os dados de agora, e os campos que o preencheram. */
+function montarPasso(
+  base: Base,
+  barbearia: Barbearia,
+  a: Pick<Automacao, "passos" | "config">,
+  s: Pick<Sequencia, "referencia_id" | "iniciada_em">,
+  cliente: Cliente,
+  numero: number,
+  agora: string,
+) {
+  const hoje = agora.slice(0, 10);
+  const passo = a.passos[numero - 1];
+  const mimo = "mimo" in passo ? passo.mimo : null;
+  // presente com validade configurada vale desde o começo da sequência; os outros, 15 dias desde o envio
+  const validade = a.config.validadeDias ? addDias(s.iniciada_em, a.config.validadeDias) : addDias(hoje, 15);
+  const marcacao = (base.porCliente.get(cliente.id) ?? []).find((m) => m.id === s.referencia_id);
+  const campos: Record<string, string> = {
+    ...montarCampos(base, barbearia, cliente, agora),
+    // lembrete: os dados são os do atendimento lembrado, não os do próximo
+    ...(marcacao && camposDoAgendamento(base, marcacao)),
+    ...(mimo && { mimo }),
+    validade: ddmm(validade),
+    ...(a.config.comoPagar && { como_pagar: a.config.comoPagar }),
+  };
+  return { texto: preencher(passo.modelo, campos), mimo, campos };
+}
+
+/** `montarPasso` para quem está fora do motor: lê só o que é do cliente. */
+export async function previaDoPasso(
+  db: SupabaseClient,
+  barbearia: Barbearia,
+  a: Pick<Automacao, "passos" | "config">,
+  s: Pick<Sequencia, "cliente_id" | "referencia_id" | "iniciada_em">,
+  numero: number,
+  agora: string,
+) {
+  const base = await carregarBase(db, barbearia, agora.slice(0, 10), s.cliente_id);
+  const [cliente] = base.clientes;
+  if (!cliente) throw new Error("Cliente não encontrado.");
+  return montarPasso(base, barbearia, a, s, cliente, numero, agora);
 }
 
 /** Uma conversa por número. A nova fica no estado padrão ("agente"): quem responder é atendido por ele. */
@@ -407,23 +454,13 @@ export async function rodarAutomacoes(
     }
 
     const montar = (numero: number): Rascunho => {
-      const passo = a.passos[numero - 1];
-      const mimo = "mimo" in passo ? passo.mimo : null;
-      // presente com validade configurada vale desde o começo da sequência; os outros, 15 dias desde o envio
-      const validade = a.config.validadeDias ? addDias(s.iniciada_em, a.config.validadeDias) : addDias(hoje, 15);
-      const texto = preencher(passo.modelo, {
-        ...montarCampos(base, barbearia, cliente, agora),
-        ...(marcacao && camposDoAgendamento(base, marcacao)),
-        ...(mimo && { mimo }),
-        validade: ddmm(validade),
-        ...(a.config.comoPagar && { como_pagar: a.config.comoPagar }),
-      });
+      const { texto, mimo } = montarPasso(base, barbearia, a, s, cliente, numero, agora);
       return { passo: numero, texto, mimo, editada: false, programadoPara: null };
     };
     // o que o dono não editou é refeito na hora: o guardado pode trazer horários que já passaram
     const atual = (r: Rascunho) => (r.editada || !a.passos[r.passo - 1] ? r : montar(r.passo));
 
-    const enviar = async (r: Rascunho) => {
+    const enviar = async (r: Rascunho, agendado?: string) => {
       // campo sem valor (agenda lotada, configuração faltando) não vai para o cliente: fica para revisar
       if (SOBRA.test(r.texto)) {
         await gravar(s, { rascunho: { ...r, programadoPara: null } });
@@ -438,15 +475,17 @@ export async function rodarAutomacoes(
         texto: r.texto,
         mimo: r.mimo,
         editada: r.editada,
-        // nunca à frente do agora da demo: a resposta do cliente ficaria antes da mensagem que ela responde
-        em: [`${hoje}T${a.config.horarioEnvio ?? "10:00"}`, agora].sort()[0],
+        // nunca à frente do agora da demo: a resposta do cliente ficaria antes da mensagem que ela responde.
+        // Agendado para hoje (ou "enviar agora") sai com a hora marcada pelo dono.
+        em: agendado?.startsWith(hoje) ? agendado : [`${hoje}T${a.config.horarioEnvio ?? "10:00"}`, agora].sort()[0],
       });
       total.enviadas++;
     };
 
     const rascunho = s.rascunho;
-    if (rascunho?.programadoPara) {
-      if (rascunho.programadoPara <= agora) await enviar(atual(rascunho));
+    // no modo manual nada sai, nem o que foi agendado antes; passo que foi removido também não
+    if (rascunho?.programadoPara && a.modo !== "manual" && a.passos[rascunho.passo - 1]) {
+      if (rascunho.programadoPara <= agora) await enviar(atual(rascunho), rascunho.programadoPara);
       continue;
     }
 

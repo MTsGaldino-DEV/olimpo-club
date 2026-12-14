@@ -36,3 +36,11 @@ export function textoRitmo(r: Ritmo): string {
   const fim = r.faltam > 0 ? `faltam ${dias(r.faltam)}` : r.faltam === 0 ? "vira sumido hoje" : `sumido há ${dias(-r.faltam)}`;
   return `${inicio} · vira sumido no dia ${r.limiteDias} · ${fim}`;
 }
+
+/** A coluna "Ritmo" da lista: "a cada 21 dias · faltam 6". */
+export function ritmoCurto(r: Ritmo): string {
+  if (r.faltam === null) return "sem visitas";
+  const inicio = r.usaPadrao ? `padrão de ${r.limiteDias} dias` : `a cada ${r.intervalo} dias`;
+  const fim = r.faltam > 0 ? `faltam ${r.faltam}` : r.faltam === 0 ? "vira sumido hoje" : `sumido há ${-r.faltam}`;
+  return `${inicio} · ${fim}`;
+}

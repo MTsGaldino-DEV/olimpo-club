@@ -1,5 +1,6 @@
 // Textos curtos das telas de agendamento.
 import { addDias, DIAS_CURTOS, diaSemana, limparWhatsapp } from "./horarios.ts";
+import type { TipoAutomacao } from "./tipos.ts";
 
 /** "ter 15/12" */
 export const diaCurto = (dia: string) => `${DIAS_CURTOS[diaSemana(dia)]} ${dia.slice(8, 10)}/${dia.slice(5, 7)}`;
@@ -40,3 +41,13 @@ export function whatsappCompleto(texto: string): string | null {
   const n = limparWhatsapp(texto);
   return n && !(n.length === 10 && n[2] === "9") ? n : null;
 }
+
+/** Na ordem das abas de Clientes. */
+export const AUTOMACOES_NOMES: Record<TipoAutomacao, string> = {
+  lembrete: "Lembrete",
+  sumido: "Chamar sumido",
+  aniversario: "Aniversário",
+  plano_vencido: "Plano vencido",
+};
+
+export const MAX_PASSOS = 10;

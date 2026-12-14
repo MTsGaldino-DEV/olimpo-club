@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { devido, aoEvento, podeIniciar, lembreteDevido, type Seq } from "./sequencia.ts";
+import { devido, aoEvento, podeIniciar, lembreteDevido, type Seq, proximoEnvio } from "./sequencia.ts";
 import type { Passo, PassoLembrete } from "./tipos.ts";
 
 const p = (nome: string, aposDias: number, mimo: string | null = null): Passo => ({ nome, aposDias, modelo: "", mimo });
@@ -59,4 +59,31 @@ test("lembrete: antecedência que cruza a meia-noite", () => {
   const passos: PassoLembrete[] = [{ nome: "3 horas antes", antesHoras: 3, modelo: "" }];
   assert.equal(lembreteDevido(0, "2026-12-15T01:00", "2026-12-14T21:59", passos), null);
   assert.equal(lembreteDevido(0, "2026-12-15T01:00", "2026-12-14T22:00", passos), 1);
+});
+
+test("próximo envio: conta do último envio e usa o horário de envio", () => {
+  const passos = [
+    { nome: "1", aposDias: 0, modelo: "a", mimo: null },
+    { nome: "2", aposDias: 3, modelo: "b", mimo: null },
+  ];
+  const s = { passoFeito: 0, iniciadaEm: "2030-05-10", ultimoEnvio: null };
+  const agora = "2030-05-10T09:00";
+  assert.deepEqual(proximoEnvio(s, passos, "10:00", agora), { passo: 1, quando: "2030-05-10T10:00", devido: true });
+  const dois = { ...s, passoFeito: 1, ultimoEnvio: "2030-05-10" };
+  assert.deepEqual(proximoEnvio(dois, passos, "10:00", agora), { passo: 2, quando: "2030-05-13T10:00", devido: false });
+  // atrasado: sai hoje
+  assert.deepEqual(proximoEnvio(dois, passos, "10:00", "2030-05-20T09:00"), { passo: 2, quando: "2030-05-20T10:00", devido: true });
+  assert.equal(proximoEnvio({ ...dois, passoFeito: 2 }, passos, "10:00", agora), null);
+});
+
+test("próximo envio do lembrete: horas antes do atendimento", () => {
+  const passos = [
+    { nome: "1", antesHoras: 24, modelo: "a" },
+    { nome: "2", antesHoras: 2, modelo: "b" },
+  ];
+  const s = { passoFeito: 0, iniciadaEm: "2030-05-10", ultimoEnvio: null };
+  const inicio = "2030-05-12T15:00";
+  assert.deepEqual(proximoEnvio(s, passos, "10:00", "2030-05-10T09:00", inicio), { passo: 1, quando: "2030-05-11T15:00", devido: false });
+  assert.deepEqual(proximoEnvio(s, passos, "10:00", "2030-05-12T14:00", inicio), { passo: 2, quando: "2030-05-12T14:00", devido: true });
+  assert.equal(proximoEnvio(s, passos, "10:00", inicio, inicio), null);
 });
