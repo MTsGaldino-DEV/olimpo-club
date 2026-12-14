@@ -10,6 +10,7 @@ import {
   addDias,
   diaSemana,
   situacaoDoDia,
+  brl,
 } from "./horarios.ts";
 import type { Expediente, Ocupado } from "./tipos.ts";
 
@@ -85,4 +86,9 @@ test("situação do dia: aberto até o fechamento ou fechado até o próximo dia
   assert.equal(situacaoDoDia(semana, "2026-12-14"), "Fechado hoje · abre ter às 09h"); // segunda
   assert.equal(situacaoDoDia(semana, "2026-12-17"), "Fechado hoje · abre ter às 09h"); // dá a volta na semana
   assert.equal(situacaoDoDia(fechada, "2026-12-14"), "Fechado hoje");
+});
+
+test("preço: centavos só quando o valor não é inteiro", () => {
+  const texto = (v: number) => brl(v).replace(/\s/g, " ");
+  assert.deepEqual([40, 39.9, 0.4, 0.1 + 0.2, 39.9 + 0.1, 1200].map(texto), ["R$ 40", "R$ 39,90", "R$ 0,40", "R$ 0,30", "R$ 40", "R$ 1.200"]);
 });

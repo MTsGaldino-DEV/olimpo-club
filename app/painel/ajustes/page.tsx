@@ -1,7 +1,7 @@
 import { headers } from "next/headers";
 import { brl } from "@/lib/horarios";
 import { duracao } from "@/lib/rotulos";
-import { somar } from "@/lib/servicos";
+import { economiaDoCombo } from "@/lib/servicos";
 import { carregarCatalogo } from "@/lib/servidor/carregar";
 import { barbeariaDoDono } from "@/lib/servidor/painel";
 import { carregarBarbeiros } from "@/lib/servidor/painel-ajustes";
@@ -41,7 +41,7 @@ export default async function Ajustes() {
           </div>
           <ul className="mt-2">
             {servicos.map((s) => {
-              const economia = s.itens ? somar(s.itens, simples).preco - s.preco : 0;
+              const economia = s.itens ? economiaDoCombo(s, simples) : 0;
               return (
                 <li key={s.id} className="flex items-center gap-3 border-t border-line py-2">
                   <div className="min-w-0 flex-1">
@@ -86,8 +86,7 @@ export default async function Ajustes() {
 
         <section className={caixa}>
           <h2 className={`${titulo} mb-2`}>Expediente</h2>
-          {/* a chave refaz o formulário quando o expediente muda por fora (reiniciar a demonstração) */}
-          <ExpedienteForm key={JSON.stringify(barbearia.expediente)} expediente={barbearia.expediente} />
+          <ExpedienteForm expediente={barbearia.expediente} />
         </section>
 
         {!temPlano && (

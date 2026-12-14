@@ -104,8 +104,6 @@ async function carregarBase(db: SupabaseClient, barbearia: Barbearia, hoje: stri
 type Base = Awaited<ReturnType<typeof carregarBase>>;
 
 const ddmm = (dia: string) => `${dia.slice(8, 10)}/${dia.slice(5, 7)}`;
-// `brl` arredonda para reais; cobrança com centavos mostra os centavos
-const valor = (v: number) => (Number.isInteger(v) ? brl(v) : v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" }));
 
 /** Dias de visita: atendimento marcado que já começou (cancelado e falta não contam). */
 const visitasDe = (marcacoes: Marcacao[], agora: string) =>
@@ -169,7 +167,7 @@ function montarCampos(base: Base, barbearia: Barbearia, cliente: Cliente, agora:
     }),
     ...(livres[0] && { horario_1: livres[0] }),
     ...(livres[1] && { horario_2: livres[1] }),
-    ...(plano && { plano: plano.nome, valor: valor(Number(plano.preco)), vencimento: ddmm(assinatura.vence_em) }),
+    ...(plano && { plano: plano.nome, valor: brl(Number(plano.preco)), vencimento: ddmm(assinatura.vence_em) }),
   };
 }
 

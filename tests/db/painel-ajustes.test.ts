@@ -184,7 +184,7 @@ test("barbeiro com horários pela frente não é desativado, e a recusa diz quan
   const desativar = (id: string, nome: string) => gravarBarbeiro(dono, barbearia, { id, nome, cor: "#4f7cf3", ativo: false });
   const r = await desativar(a, "Barbeiro A");
   assert.equal(r.ok, false);
-  assert.match(r.mensagem!, /2 horários/);
+  assert.match(r.mensagem!, /2 horários marcados pela frente\. Cancele os horários \(ou peça ao cliente para remarcar\) antes de desativar\./);
   assert.equal((await linha("barbeiros", a)).ativo, true);
 
   // passado e cancelado não seguram
@@ -281,4 +281,14 @@ test("números: mês em -03:00, só o que já passou, uma linha por barbeiro e a
   const alheia = await carregarNumeros(dono, outra.barbeariaId, "2031-03", "2031-05-01T00:00");
   assert.equal(alheia.total.atendimentos, 0);
   assert.equal((await todas(() => db.from("agendamentos").select("id").eq("barbearia_id", outra.barbeariaId).order("id"))).length, 0);
+});
+
+test("arquivar: o último serviço avulso fica, para o agendamento ter o que oferecer", async () => {
+  const arquivar = async (nome: string) => arquivarDoCatalogo(dono, loja.barbeariaId, (await porNome("servicos", nome)).id);
+  assert.deepEqual(await arquivar("Corte + Barba 2"), { ok: true });
+  assert.deepEqual(await arquivar("Corte"), { ok: true });
+  const r = await arquivar("Pezinho");
+  assert.equal(r.ok, false);
+  assert.match(r.mensagem!, /pelo menos um serviço/);
+  assert.equal((await porNome("servicos", "Pezinho")).ativo, true);
 });

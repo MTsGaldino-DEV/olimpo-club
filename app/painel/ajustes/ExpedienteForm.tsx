@@ -11,23 +11,38 @@ const HORARIOS = Array.from({ length: 49 }, (_, i) => i * 30);
 const hora = `${campo} mt-0! w-auto! disabled:opacity-40`;
 
 export function ExpedienteForm({ expediente }: { expediente: Expediente }) {
-  const [abertos, setAbertos] = useState(() => DIAS.map((_, d) => !!expediente[d]));
-  const [salvo, setSalvo] = useState(false);
-  const { recado, enviando, enviar } = useEnvio(() => setSalvo(true));
+  const versao = JSON.stringify(expediente);
+  const marcados = () => DIAS.map((_, d) => !!expediente[d]);
+  const [vista, setVista] = useState(versao);
+  const [abertos, setAbertos] = useState(marcados);
+  const [salvo, setSalvo] = useState(""); // o expediente gravado por este formulário
+  const { recado, enviando, enviar } = useEnvio(() => {});
+
+  // o expediente mudou (gravação, reiniciar a demonstração): os campos voltam ao que está no banco.
+  // Refazer o formulário inteiro apagaria o "Salvo".
+  if (vista !== versao) {
+    setVista(versao);
+    setAbertos(marcados());
+  }
 
   return (
     <form
-      onChange={() => setSalvo(false)}
+      onChange={() => setSalvo("")}
       onSubmit={(e) => {
         e.preventDefault();
         const form = new FormData(e.currentTarget);
         const semana: Expediente = Object.fromEntries(
           abertos.map((aberto, d) => [d, aberto ? [Number(form.get(`abre-${d}`)), Number(form.get(`fecha-${d}`))] : null]),
         );
-        enviar(() => salvarExpediente(semana));
+        enviar(async () => {
+          const r = await salvarExpediente(semana);
+          if (r.ok) setSalvo(JSON.stringify(semana));
+          return r;
+        });
       }}
     >
-      <ul className="grid gap-1.5">
+      {/* a chave refaz só os campos, para o defaultValue valer de novo */}
+      <ul key={versao} className="grid gap-1.5">
         {DIAS.map((dia, d) => (
           <li key={dia} className="flex items-center gap-2">
             <label className="flex w-28 cursor-pointer items-center gap-1.5 font-semibold">
@@ -65,7 +80,7 @@ export function ExpedienteForm({ expediente }: { expediente: Expediente }) {
           {enviando ? "Salvando…" : "Salvar expediente"}
         </button>
         <p role="status" className="font-semibold text-[#1b7a52]">
-          {salvo ? "Salvo" : ""}
+          {salvo === versao ? "Salvo" : ""}
         </p>
       </div>
     </form>

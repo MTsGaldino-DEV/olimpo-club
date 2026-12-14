@@ -38,8 +38,11 @@ export function situacaoDoDia(exp: Expediente, dia: string): string {
   return "Fechado hoje";
 }
 
-const moeda = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 });
-export const brl = (v: number) => moeda.format(v);
+const formato = { style: "currency", currency: "BRL" } as const;
+const semCentavos = new Intl.NumberFormat("pt-BR", { ...formato, maximumFractionDigits: 0 });
+const comCentavos = new Intl.NumberFormat("pt-BR", formato);
+/** Centavos só quando há: "R$ 40", "R$ 39,90". */
+export const brl = (v: number) => (Math.round(v * 100) % 100 ? comCentavos : semCentavos).format(v);
 
 /** Intervalos [início, fim) em minutos que o barbeiro já tem ocupados no dia. */
 const ocupadosDoDia = (ocup: Ocupado[], barbeiroId: string, dia: string) =>

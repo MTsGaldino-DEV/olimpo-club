@@ -23,6 +23,10 @@ export function somar(selecionados: string[], servicos: Servico[]): { min: numbe
   return { min, preco };
 }
 
+/** Quanto o combo sai mais barato que os avulsos, contado em centavos para não sobrar resto de float. */
+export const economiaDoCombo = (combo: Servico, servicos: Servico[]) =>
+  (Math.round(somar(combo.itens ?? [], servicos).preco * 100) - Math.round(combo.preco * 100)) / 100;
+
 /** Marcar `id` faria a soma passar da folga (minutos livres)? */
 export const naoCabe = (id: string, selecionados: string[], servicos: Servico[], folga: number) =>
   somar(alternar(selecionados, id, servicos), servicos).min > folga;

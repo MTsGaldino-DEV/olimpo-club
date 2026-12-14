@@ -59,12 +59,17 @@ export async function gravarServico(db: SupabaseClient, barbeariaId: string, ped
   return { ok: true };
 }
 
-/** Arquivar não apaga: horários antigos continuam com o nome. Item de combo ou de plano é recusado. */
+/** Arquivar não apaga: horários antigos continuam com o nome. Recusa item de combo ou de plano e o último avulso. */
 export async function arquivarDoCatalogo(db: SupabaseClient, barbeariaId: string, id: unknown): Promise<Resposta> {
   const meu =
     typeof id === "string" &&
     achado(await db.from("servicos").select("id").eq("barbearia_id", barbeariaId).eq("id", id).eq("ativo", true).maybeSingle());
   if (!meu) return recusa(SERVICO_SUMIU);
+  // a página pública ficaria sem nada para escolher, e não há como desarquivar; combo só existe sobre avulsos
+  const outros = dados(
+    await db.from("servicos").select("id").eq("barbearia_id", barbeariaId).eq("ativo", true).is("itens", null).neq("id", meu.id).limit(1),
+  );
+  if (!outros?.length) return recusa("A barbearia precisa de pelo menos um serviço avulso. Crie outro antes de arquivar este.");
   const quemUsa = async (tabela: "servicos" | "planos", coluna: "itens" | "servico_ids") =>
     dados(
       await db.from(tabela).select("nome").eq("barbearia_id", barbeariaId).eq("ativo", true).contains(coluna, [meu.id]).limit(1),
@@ -120,7 +125,7 @@ export async function gravarBarbeiro(
     const n = futuros.count!;
     if (n > 0) {
       const horarios = n === 1 ? "1 horário marcado" : `${n} horários marcados`;
-      return recusa(`${atual.nome} tem ${horarios} pela frente. Cancele ou remarque antes de desativar.`);
+      return recusa(`${atual.nome} tem ${horarios} pela frente. Cancele os horários (ou peça ao cliente para remarcar) antes de desativar.`);
     }
     const outros = dados(
       await db.from("barbeiros").select("id").eq("barbearia_id", barbearia.id).eq("ativo", true).neq("id", id).limit(1),

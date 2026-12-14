@@ -1,6 +1,6 @@
 import { brl, horaCurta, minutos } from "@/lib/horarios";
 import { diaCurto, duracao } from "@/lib/rotulos";
-import { alternar, naoCabe, somar } from "@/lib/servicos";
+import { alternar, economiaDoCombo, naoCabe, somar } from "@/lib/servicos";
 import type { Servico } from "@/lib/tipos";
 import { Titulo } from "./Titulo";
 
@@ -82,7 +82,7 @@ export function Servicos({
               <span className="block text-[11px] text-mute">{duracao(s.min)}</span>
             </span>
             <span className="ml-auto flex items-center gap-2">
-              {cabe(s) && somar(s.itens!, servicos).preco > s.preco && (
+              {cabe(s) && economiaDoCombo(s, servicos) > 0 && (
                 <s className="text-[11px] text-mute">
                   <span className="sr-only">avulso </span>
                   {brl(somar(s.itens!, servicos).preco)}
