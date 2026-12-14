@@ -32,5 +32,5 @@ export async function simularProximoDia(db: SupabaseClient, barbeariaId: string)
   // ponytail: lê e grava; dois cliques simultâneos somam um dia só (o botão trava enquanto roda)
   const nova = { deslocamento_dias: loja.deslocamento_dias + 1 };
   ok(await db.from("barbearias").update(nova).eq("id", barbeariaId).select("id").single(), "barbearias");
-  await rodarAutomacoes(db, barbeariaId);
+  await rodarAutomacoes(db, barbeariaId, { porData: true });
 }

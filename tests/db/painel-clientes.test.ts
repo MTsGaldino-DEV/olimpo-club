@@ -7,7 +7,7 @@ import { agenteManual } from "../../lib/agente/manual.ts";
 import { AUTOMACOES } from "../../lib/demo/barbearias.ts";
 import { addDias } from "../../lib/horarios.ts";
 import { agoraDemo, doBanco, hojeDemo, paraBanco } from "../../lib/relogio.ts";
-import { rodarAutomacoes } from "../../lib/servidor/automacoes.ts";
+import { camposDoCliente, rodarAutomacoes } from "../../lib/servidor/automacoes.ts";
 import { carregarBarbearia, type BarbeariaDados } from "../../lib/servidor/carregar.ts";
 import { receberMensagem } from "../../lib/servidor/conversas.ts";
 import {
@@ -183,41 +183,58 @@ test("revisar: editar, voltar ao padrão, agendar, pular e enviar agora", async 
   assert.deepEqual([ficha.envio!.passo, ficha.envio!.mimo, ficha.envio!.editada], [1, null, false]);
 
   // campo digitado é preenchido; o desconhecido fica e trava o envio
-  assert.deepEqual(await editarMensagem(dono, barbearia, s.id, { texto: " Oi {nome}, {xyz} ", mimo: "10% off" }), { ok: true });
+  assert.deepEqual(await editarMensagem(dono, barbearia, s.id, { passo: 1, texto: " Oi {nome}, tudo bem? ", mimo: "10% off" }), { ok: true });
   let r = (await sequenciaDe(id)).rascunho;
-  assert.deepEqual(r, { passo: 1, texto: "Oi Ana, {xyz}", mimo: "10% off", editada: true, programadoPara: null });
-  assert.deepEqual((await lista()).linhas[0].mensagem, { editada: true, falta: "{xyz}" });
-  const travada = await enviarJa(dono, barbearia, s.id);
-  assert.equal(travada.ok, false);
-  assert.match(travada.mensagem!, /\{xyz\}/);
-  assert.deepEqual(await enviadas(s.id), []);
+  assert.deepEqual(r, { passo: 1, texto: "Oi Ana, tudo bem?", mimo: "10% off", editada: true, programadoPara: null });
+  assert.deepEqual((await lista()).linhas[0].mensagem, { editada: true, falta: null });
+
+  // chave sobrando (campo desconhecido, com acento ou espaço) não é salva
+  for (const sobra of ["Oi {xyz}", "Tenho {horário_1}", "Oi { nome }", "Oi {nome", "Oi nome}", "Plano {plano}"]) {
+    const recusada = await editarMensagem(dono, barbearia, s.id, { passo: 1, texto: sobra, mimo: null });
+    assert.equal(recusada.ok, false, sobra);
+  }
+  assert.equal((await sequenciaDe(id)).rascunho.texto, "Oi Ana, tudo bem?");
 
   // trocar o mimo troca o texto que o citava
-  await editarMensagem(dono, barbearia, s.id, { texto: "Ganhe 10% off", mimo: "10% off" });
-  await editarMensagem(dono, barbearia, s.id, { texto: "Ganhe 10% off", mimo: "pezinho grátis" });
+  await editarMensagem(dono, barbearia, s.id, { passo: 1, texto: "Ganhe 10% off", mimo: "10% off" });
+  await editarMensagem(dono, barbearia, s.id, { passo: 1, texto: "Ganhe 10% off", mimo: "pezinho grátis" });
   assert.equal((await sequenciaDe(id)).rascunho.texto, "Ganhe pezinho grátis");
-  for (const pedido of [{ texto: "", mimo: null }, { texto: "a".repeat(1001), mimo: null }, { texto: "Oi", mimo: "{x}" }, null])
+  const invalidos = [{ texto: "", mimo: null }, { texto: "a".repeat(1001), mimo: null }, { texto: "Oi", mimo: "{x}" }];
+  for (const pedido of [...invalidos.map((x) => ({ passo: 1, ...x })), null])
     assert.equal((await editarMensagem(dono, barbearia, s.id, pedido)).ok, false);
 
   for (const quando of [`${dia(-1)}T10:00`, `${dia(90)}T10:00`, "amanhã", null])
-    assert.equal((await programarEnvio(dono, barbearia, s.id, quando)).ok, false, String(quando));
-  assert.deepEqual(await programarEnvio(dono, barbearia, s.id, `${dia(1)}T10:00`), { ok: true });
+    assert.equal((await programarEnvio(dono, barbearia, s.id, quando, 1)).ok, false, String(quando));
+  assert.deepEqual(await programarEnvio(dono, barbearia, s.id, `${dia(1)}T10:00`, 1), { ok: true });
   assert.equal((await lista()).contagens.revisar, 0);
   assert.equal((await lista("sequencia")).linhas[0].proximo, `${dia(1)}T10:00`);
 
   // voltar ao padrão mantém o agendamento
-  assert.deepEqual(await voltarMensagem(dono, barbearia, s.id), { ok: true });
+  assert.deepEqual(await voltarMensagem(dono, barbearia, s.id, 1), { ok: true });
   r = (await sequenciaDe(id)).rascunho;
   assert.deepEqual([r.editada, r.programadoPara, r.texto.startsWith("E aí, Ana!")], [false, `${dia(1)}T10:00`, true]);
 
-  assert.deepEqual(await pularPasso(dono, barbearia, s.id), { ok: true });
+  assert.deepEqual(await pularPasso(dono, barbearia, s.id, 1), { ok: true });
   let depois = await sequenciaDe(id);
   assert.deepEqual([depois.passo_feito, depois.rascunho, depois.ultimo_envio], [1, null, hoje]);
   assert.equal((await lista("sequencia")).linhas[0].proximo, `${dia(3)}T10:00`);
   assert.deepEqual(await enviadas(s.id), []);
 
+  // ficha velha (passo 1) não mexe no passo 2: nem salva, nem volta, pula, agenda ou envia
+  const velhas = [
+    await editarMensagem(dono, barbearia, s.id, { passo: 1, texto: "Oi", mimo: null }),
+    await voltarMensagem(dono, barbearia, s.id, 1),
+    await pularPasso(dono, barbearia, s.id, 1),
+    await programarEnvio(dono, barbearia, s.id, `${dia(1)}T10:00`, 1),
+    await enviarJa(dono, barbearia, s.id, 1),
+    await enviarJa(dono, barbearia, s.id, undefined),
+  ];
+  for (const v of velhas) assert.deepEqual(v, { ok: false, mensagem: "Essa sequência acabou de mudar. Confira a lista." });
+  depois = await sequenciaDe(id);
+  assert.deepEqual([depois.passo_feito, depois.rascunho], [1, null]);
+
   // enviar agora manda o passo seguinte, mesmo antes do prazo
-  assert.deepEqual(await enviarJa(dono, barbearia, s.id), { ok: true });
+  assert.deepEqual(await enviarJa(dono, barbearia, s.id, 2), { ok: true });
   depois = await sequenciaDe(id);
   assert.deepEqual([depois.passo_feito, depois.rascunho], [2, null]);
   assert.deepEqual((await enviadas(s.id)).map((m) => [m.passo, m.editada]), [[2, false]]);
@@ -228,8 +245,8 @@ test("não envia para quem pediu para parar, para sequência encerrada, de autom
   await rodarAutomacoes(db, loja.barbeariaId);
   const s = await sequenciaDe(id);
   const acoes = () => [
-    enviarJa(dono, barbearia, s.id),
-    programarEnvio(dono, barbearia, s.id, `${dia(1)}T10:00`),
+    enviarJa(dono, barbearia, s.id, 1),
+    programarEnvio(dono, barbearia, s.id, `${dia(1)}T10:00`, 1),
   ];
   const recusadas = async (motivo: string) => {
     for (const r of await Promise.all(acoes())) assert.equal(r.ok, false, motivo);
@@ -242,7 +259,7 @@ test("não envia para quem pediu para parar, para sequência encerrada, de autom
 
   await mudar("sequencias", s.id, { estado: "respondeu" });
   await recusadas("respondeu");
-  assert.equal((await pularPasso(dono, barbearia, s.id)).ok, false);
+  assert.equal((await pularPasso(dono, barbearia, s.id, 1)).ok, false);
   await mudar("sequencias", s.id, { estado: "na_sequencia" });
 
   const a = await auto("sumido");
@@ -257,10 +274,10 @@ test("não envia para quem pediu para parar, para sequência encerrada, de autom
     iniciada_em: hoje,
   });
   for (const x of [alheia, "nao-e-uuid", 5]) {
-    assert.equal((await enviarJa(dono, barbearia, x)).ok, false, String(x));
-    assert.equal((await pularPasso(dono, barbearia, x)).ok, false, String(x));
-    assert.equal((await editarMensagem(dono, barbearia, x, { texto: "Oi", mimo: null })).ok, false, String(x));
-    assert.equal((await voltarMensagem(dono, barbearia, x)).ok, false, String(x));
+    assert.equal((await enviarJa(dono, barbearia, x, 1)).ok, false, String(x));
+    assert.equal((await pularPasso(dono, barbearia, x, 1)).ok, false, String(x));
+    assert.equal((await editarMensagem(dono, barbearia, x, { passo: 1, texto: "Oi", mimo: null })).ok, false, String(x));
+    assert.equal((await voltarMensagem(dono, barbearia, x, 1)).ok, false, String(x));
   }
   assert.deepEqual([(await ler("sequencias", alheia)).passo_feito, (await ler("sequencias", alheia)).rascunho], [0, null]);
   const clienteAlheio = (await ler("sequencias", alheia)).cliente_id;
@@ -276,7 +293,7 @@ test("manual: mostra quem está devido, não envia e ignora o que estava agendad
   await mudar("automacoes", a.id, { modo: "manual" });
 
   assert.ok((await lista()).linhas.some((x) => x.clienteId === id));
-  assert.equal((await enviarJa(dono, barbearia, s.id)).ok, false);
+  assert.equal((await enviarJa(dono, barbearia, s.id, 1)).ok, false);
   await rodarAutomacoes(db, loja.barbeariaId);
   assert.deepEqual(await enviadas(s.id), []);
   await mudar("automacoes", a.id, { modo: "semi" });
@@ -291,7 +308,7 @@ test("responderam: a lista e a ficha mostram a última resposta, com a conversa"
   const id = await cliente(loja, "Duda Reis", "13:00");
   await rodarAutomacoes(db, loja.barbeariaId);
   const s = await sequenciaDe(id);
-  assert.deepEqual(await enviarJa(dono, barbearia, s.id), { ok: true });
+  assert.deepEqual(await enviarJa(dono, barbearia, s.id, 1), { ok: true });
   const whatsapp = (await ler("clientes", id)).whatsapp;
   for (const texto of ["primeira", "semana que vem eu passo aí"])
     await receberMensagem(dono, { barbeariaId: loja.barbeariaId, whatsapp, texto }, agenteManual);
@@ -338,7 +355,123 @@ test("lembrete: o próximo envio sai do horário marcado, e o agendamento não p
   assert.ok((await carregarExemplo(dono, barbearia, "lembrete", agoraDemo(0)))!.campos.hora);
 
   const depois = doBanco(new Date(inicio.getTime() + 3600_000).toISOString());
-  assert.equal((await programarEnvio(dono, barbearia, sequenciaId, depois)).ok, false);
-  assert.deepEqual(await enviarJa(dono, barbearia, sequenciaId), { ok: true });
+  assert.equal((await programarEnvio(dono, barbearia, sequenciaId, depois, 1)).ok, false);
+  assert.deepEqual(await enviarJa(dono, barbearia, sequenciaId, 1), { ok: true });
   assert.deepEqual((await enviadas(sequenciaId)).map((m) => m.passo), [1]);
+});
+
+test("mensagem editada não congela os horários: eles são preenchidos na hora do envio", async () => {
+  const id = await cliente(loja, "Fabi Melo", "14:00");
+  await rodarAutomacoes(db, loja.barbeariaId);
+  const s = await sequenciaDe(id);
+  const campos = async () => camposDoCliente(db, barbearia, id, agoraDemo(0));
+  const antes = await campos();
+  const texto = `Tenho ${antes.horario_1} ou ${antes.horario_2}. Serve?`;
+
+  assert.deepEqual(await editarMensagem(dono, barbearia, s.id, { passo: 1, texto, mimo: null }), { ok: true });
+  assert.equal((await sequenciaDe(id)).rascunho.texto, "Tenho {horario_1} ou {horario_2}. Serve?");
+  const ficha = async () => (await carregarLateral(dono, barbearia, await auto("sumido"), id, "revisar"))!;
+  assert.equal((await ficha()).envio!.texto, texto);
+  assert.deepEqual((await ficha()).envio!.horarios, [antes.horario_1, antes.horario_2]);
+  assert.deepEqual((await lista()).linhas.find((x) => x.clienteId === id)!.mensagem, { editada: true, falta: null });
+
+  // a agenda lota: sem horário o envio trava, o texto guardado continua com os campos e o dono é avisado
+  const lotado = await gravar("bloqueios", {
+    barbearia_id: loja.barbeariaId,
+    inicio: paraBanco(`${hoje}T00:00`),
+    fim: paraBanco(`${dia(20)}T00:00`),
+  });
+  const recusada = await enviarJa(dono, barbearia, s.id, 1);
+  assert.equal(recusada.ok, false);
+  assert.match(recusada.mensagem!, /\{horario_1\}/);
+  await mudar("sequencias", s.id, { rascunho: { ...(await sequenciaDe(id)).rascunho, programadoPara: `${hoje}T00:00` } });
+  await rodarAutomacoes(db, loja.barbeariaId);
+  const travado = (await sequenciaDe(id)).rascunho;
+  assert.deepEqual([travado.texto, travado.programadoPara], ["Tenho {horario_1} ou {horario_2}. Serve?", null]);
+  assert.equal((await lista()).linhas.find((x) => x.clienteId === id)!.mensagem!.falta, "{horario_1}");
+  assert.deepEqual(await enviadas(s.id), []);
+  assert.equal((await db.from("bloqueios").delete().eq("id", lotado)).error, null);
+
+  // o dono viu `antes`; o primeiro horário é ocupado enquanto ele edita
+  const [hora] = antes.horario_1.split(" ").slice(1);
+  await gravar("bloqueios", {
+    barbearia_id: loja.barbeariaId,
+    inicio: paraBanco(`${hoje}T${hora}`),
+    fim: paraBanco(`${dia(1)}T${hora}`),
+  });
+  const agora = await campos();
+  assert.notEqual(agora.horario_1, antes.horario_1);
+  const pedido = { passo: 1, texto: `${texto} Me avisa.`, mimo: null, horarios: [antes.horario_1, antes.horario_2] };
+  assert.deepEqual(await editarMensagem(dono, barbearia, s.id, pedido), { ok: true });
+  assert.equal((await sequenciaDe(id)).rascunho.texto, "Tenho {horario_1} ou {horario_2}. Serve? Me avisa.");
+
+  assert.deepEqual(await enviarJa(dono, barbearia, s.id, 1), { ok: true });
+  assert.equal((await enviadas(s.id))[0].texto, `Tenho ${agora.horario_1} ou ${agora.horario_2}. Serve? Me avisa.`);
+});
+
+test("mudar os passos apaga os rascunhos e não repete nem pula lembrete", async () => {
+  const id = await cliente(loja, "Gui Prado");
+  const marcar = (horas: number) => ({
+    inicio: new Date(Date.now() + horas * 3600_000).toISOString(),
+    fim: new Date(Date.now() + (horas + 0.5) * 3600_000).toISOString(),
+  });
+  const agendamentoId = await gravar("agendamentos", {
+    barbearia_id: loja.barbeariaId,
+    barbeiro_id: loja.barbeiroIds[0],
+    cliente_id: id,
+    ...marcar(20),
+    servico_ids: [loja.servicoIds.corte],
+    total: 50,
+    origem: "cliente",
+    criado_em: "2020-01-01T10:00:00-03:00",
+  });
+  await mudar("automacoes", (await auto("lembrete")).id, { modo: "automatico" });
+  await rodarAutomacoes(db, loja.barbeariaId);
+
+  const sequencias = async () => {
+    const r = await db.from("sequencias").select("*").eq("cliente_id", id);
+    assert.equal(r.error, null);
+    return r.data!;
+  };
+  const aberta = async () => (await sequencias()).find((x) => x.estado === "na_sequencia")!;
+  const mensagensDele = async () => (await Promise.all((await sequencias()).map((x) => enviadas(x.id)))).flat().length;
+  assert.deepEqual([(await aberta()).passo_feito, await mensagensDele()], [1, 1]);
+
+  const [umDia, duasHoras] = (await auto("lembrete")).passos;
+  const doisDias = { nome: "Dois dias antes", antesHoras: 48, modelo: "Faltam dois dias, {nome}." };
+  const salvar = async (passos: object[]) => {
+    await mudar("sequencias", (await aberta()).id, { rascunho: { passo: 2, texto: "velho", mimo: null, editada: true, programadoPara: null } });
+    const a = await auto("lembrete");
+    assert.deepEqual(await gravarAutomacao(dono, loja.barbeariaId, "lembrete", { ...a, passos }), { ok: true });
+    await rodarAutomacoes(db, loja.barbeariaId);
+    const s = await aberta();
+    assert.equal(s.rascunho, null);
+    return s.passo_feito;
+  };
+
+  // só o texto mudou: o rascunho fica
+  const a = await auto("lembrete");
+  await mudar("sequencias", (await aberta()).id, { rascunho: { passo: 2, texto: "fica", mimo: null, editada: true, programadoPara: null } });
+  await gravarAutomacao(dono, loja.barbeariaId, "lembrete", { ...a, passos: [{ ...umDia, modelo: "Oi, {nome}" }, duasHoras] });
+  assert.equal((await aberta()).rascunho.texto, "fica");
+
+  assert.equal(await salvar([doisDias, umDia, duasHoras]), 2); // o de 24 h já saiu e não repete
+  assert.equal(await salvar([umDia, duasHoras]), 1);
+  assert.equal(await salvar([duasHoras]), 0);
+  assert.equal(await mensagensDele(), 1);
+
+  // o de 2 h ainda sai, sem esbarrar no envio antigo do mesmo número
+  await mudar("agendamentos", agendamentoId, marcar(1));
+  await rodarAutomacoes(db, loja.barbeariaId);
+  assert.equal(await mensagensDele(), 2);
+  assert.equal((await aberta()).passo_feito, 1);
+});
+
+test("tirar um passo apaga os rascunhos das outras automações também", async () => {
+  const id = await cliente(loja, "Hugo Dias", "15:00");
+  await rodarAutomacoes(db, loja.barbeariaId);
+  assert.ok((await sequenciaDe(id)).rascunho);
+  const a = await auto("sumido");
+  assert.deepEqual(await gravarAutomacao(dono, loja.barbeariaId, "sumido", { ...a, passos: a.passos.slice(0, 2) }), { ok: true });
+  assert.equal((await sequenciaDe(id)).rascunho, null);
 });

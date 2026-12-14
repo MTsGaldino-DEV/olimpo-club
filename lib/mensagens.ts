@@ -14,18 +14,19 @@ export const CAMPOS: Record<TipoAutomacao, string[]> = {
 };
 
 // Palavra curta aparece em frase comum ("vou sair às 18h"): só vale quando é a mensagem inteira.
-const SO_ISSO = /^(?:sair|pare|parar|stop|nao quero mais)$/;
+const SO_ISSO = /^(?:sair|pare|parar|stop|pode parar|nao quero mais)$/;
 // frase explícita vale em qualquer lugar do texto
-const PEDIDO = /\b(?:nao quero (?:mais )?receber|(?:para|pare|parem|parar) de (?:me )?(?:mandar|enviar|receber))\b/;
+const PEDIDO =
+  /\b(?:nao quero (?:mais )?receber|nao quero mais (?:(?:essas?|estas?) )?mensage(?:m|ns)|(?:para|pare|parem|parar) de (?:me )?(?:mandar|enviar|receber)|nao me (?:mande|manda|mandem|envie|envia|enviem) mais|sair da lista)\b/;
 
-/** Ignora acento, maiúscula, pontuação e "por favor". */
+/** Ignora acento, maiúscula, pontuação, "por favor" e "obrigado". */
 export function pediuParar(texto: string): boolean {
   const limpo = texto
     .normalize("NFD")
     .replace(/\p{M}/gu, "")
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, " ")
-    .replace(/\bpor favor\b/g, "")
+    .replace(/\b(?:por favor|pfv|obrigad[oa])\b/g, "")
     .replace(/ +/g, " ")
     .trim();
   return SO_ISSO.test(limpo) || PEDIDO.test(limpo);

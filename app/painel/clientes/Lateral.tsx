@@ -133,7 +133,7 @@ export function Lateral({
       {e && f.sequencia && !f.naoChamar ? (
         <Mensagem
           // passo, agendamento ou texto salvo novos recomeçam o que está em edição
-          key={`${e.passo}:${e.programado ? e.quando : ""}:${e.editada ? `${e.mimo}:${e.texto}` : ""}`}
+          key={`${e.passo}:${e.programado ? e.quando : ""}:${e.editada ? `${e.mimo}:${e.modelo}` : ""}`}
           acao={acao}
           envio={e}
           sequenciaId={f.sequencia.id}
@@ -181,7 +181,8 @@ function Mensagem({
   const sujo = texto !== inicial.texto || mimo !== inicial.mimo;
   const hoje = agora.slice(0, 10);
 
-  const salvar = () => editarRascunho(sequenciaId, { texto, mimo });
+  const { passo, horarios } = inicial;
+  const salvar = () => editarRascunho(sequenciaId, { passo, texto, mimo, horarios });
   /** O que está na tela é o que sai: salva antes, se mudou. */
   const depoisDeSalvar = (fazer: () => Promise<{ ok: boolean; mensagem?: string }>) =>
     acao.enviar(async () => {
@@ -219,7 +220,7 @@ function Mensagem({
           maxLength={1000}
           className={`${campo} resize-y`}
         />
-        {/\{\w+\}/.test(texto) && (
+        {/[{}]/.test(texto) && (
           <p className="mt-1 text-[11.5px] font-semibold text-red">
             Há campo entre chaves sem preencher: a mensagem não sai até ser corrigida.
           </p>
@@ -242,7 +243,7 @@ function Mensagem({
             type="button"
             disabled={acao.enviando}
             className="cursor-pointer font-semibold underline"
-            onClick={() => acao.enviar(() => voltarAoPadrao(sequenciaId))}
+            onClick={() => acao.enviar(() => voltarAoPadrao(sequenciaId, passo))}
           >
             Voltar ao padrão
           </button>
@@ -272,7 +273,7 @@ function Mensagem({
           type="button"
           disabled={acao.enviando || !ligada}
           className={botaoEscuro}
-          onClick={() => depoisDeSalvar(() => enviarAgora(sequenciaId))}
+          onClick={() => depoisDeSalvar(() => enviarAgora(sequenciaId, passo))}
         >
           {acao.enviando ? "Aguarde…" : "Enviar agora"}
         </button>
@@ -282,7 +283,7 @@ function Mensagem({
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            depoisDeSalvar(() => agendarEnvio(sequenciaId, dia));
+            depoisDeSalvar(() => agendarEnvio(sequenciaId, dia, passo));
           }}
           className="flex items-end gap-2"
         >
@@ -310,7 +311,7 @@ function Mensagem({
           sim="Sim, pular"
           enviando={acao.enviando}
           aoVoltar={() => setAberto(null)}
-          aoConfirmar={() => acao.enviar(() => pular(sequenciaId))}
+          aoConfirmar={() => acao.enviar(() => pular(sequenciaId, passo))}
         />
       )}
     </div>

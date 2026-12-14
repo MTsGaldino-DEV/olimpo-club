@@ -11,6 +11,7 @@ import type { Modo, Passo, PassoLembrete, TipoAutomacao } from "../tipos.ts";
 import {
   barbeiroDeCostume,
   camposDoCliente,
+  comHorarios,
   previaDoPasso,
   rodarAutomacoes,
   type Automacao,
@@ -35,6 +36,8 @@ export const POR_PAGINA = 50;
 const MAX_TEXTO = 1000;
 const SOBRA = /\{\w+\}/;
 const HORA = /^([01]\d|2[0-3]):[0-5]\d$/;
+/** Um horário livre como o motor escreve: "qui 10:00". */
+const HORARIO = /^(dom|seg|ter|qua|qui|sex|sáb) \d\d:\d\d$/;
 const SUMIU = "Sequência não encontrada.";
 const MUDOU = "Essa sequência acabou de mudar. Confira a lista.";
 
@@ -120,6 +123,69 @@ function lerConfig(tipo: TipoAutomacao, v: unknown): Automacao["config"] | strin
   return { comoPagar, horarioEnvio };
 }
 
+/** Passo acrescentado, tirado ou trocado de lugar: a posição guardada na sequência deixa de apontar para ele. */
+function mudouDePosicao(antes: (Passo | PassoLembrete)[], depois: (Passo | PassoLembrete)[]): boolean {
+  const igual = (a: Passo | PassoLembrete, b?: Passo | PassoLembrete) => a.nome === b?.nome && a.modelo === b.modelo;
+  return antes.length !== depois.length || antes.some((p, i) => !igual(p, depois[i]) && depois.some((q) => igual(p, q)));
+}
+
+/**
+ * Apaga os rascunhos em aberto e, no lembrete (`antes`), leva `passo_feito` para a nova lista pela distância do
+ * horário: o que já passou não repete e o que falta não é pulado.
+ */
+async function realinhar(
+  db: SupabaseClient,
+  barbeariaId: string,
+  automacaoId: string,
+  lembrete: { antes: PassoLembrete[]; depois: PassoLembrete[]; hoje: string } | null,
+) {
+  dados(
+    await db
+      .from("sequencias")
+      .update({ rascunho: null })
+      .eq("barbearia_id", barbeariaId)
+      .eq("automacao_id", automacaoId)
+      .eq("estado", "na_sequencia"),
+  );
+  if (!lembrete) return;
+  const antes = [...lembrete.antes].sort((a, b) => b.antesHoras - a.antesHoras);
+  const feitas = await todas<Seq>(() =>
+    db
+      .from("sequencias")
+      .select(COLUNAS)
+      .eq("barbearia_id", barbeariaId)
+      .eq("automacao_id", automacaoId)
+      .eq("estado", "na_sequencia")
+      .gt("passo_feito", 0)
+      .order("id"),
+  );
+  for (const s of feitas) {
+    const limite = antes[s.passo_feito - 1]?.antesHoras ?? 0;
+    const feito = lembrete.depois.filter((p) => p.antesHoras >= limite).length;
+    if (feito === s.passo_feito) continue;
+    const mudar = (campos: object) =>
+      db.from("sequencias").update(campos).eq("barbearia_id", barbeariaId).eq("id", s.id).eq("estado", "na_sequencia");
+    if (feito > s.passo_feito) {
+      dados(await mudar({ passo_feito: feito }));
+      continue;
+    }
+    // voltar o número na mesma sequência esbarraria nos envios já gravados (um por passo): começa outra
+    const fechada = dados(await mudar({ estado: "encerrada", encerrada_em: lembrete.hoje }).select("id"));
+    if (!fechada?.length) continue;
+    const nova = await db.from("sequencias").insert({
+      barbearia_id: barbeariaId,
+      automacao_id: automacaoId,
+      cliente_id: s.cliente_id,
+      referencia_id: s.referencia_id,
+      iniciada_em: s.iniciada_em,
+      ultimo_envio: s.ultimo_envio,
+      passo_feito: feito,
+    });
+    // 23505: o motor criou outra no meio; ela cuida do horário
+    if (nova.error?.code !== "23505") dados(nova);
+  }
+}
+
 export async function gravarAutomacao(db: SupabaseClient, barbeariaId: string, tipo: unknown, pedido: unknown): Promise<Resposta> {
   if (typeof tipo !== "string" || !Object.hasOwn(AUTOMACOES_NOMES, tipo)) return recusa("Automação inválida.");
   const t = tipo as TipoAutomacao;
@@ -130,6 +196,15 @@ export async function gravarAutomacao(db: SupabaseClient, barbeariaId: string, t
   if (typeof lidos === "string") return recusa(lidos);
   const lida = lerConfig(t, config);
   if (typeof lida === "string") return recusa(lida);
+  const atual = dados(
+    await db
+      .from("automacoes")
+      .select("passos, barbearias(deslocamento_dias)")
+      .eq("barbearia_id", barbeariaId)
+      .eq("tipo", t)
+      .maybeSingle(),
+  ) as unknown as { passos: (Passo | PassoLembrete)[]; barbearias: { deslocamento_dias: number } } | null;
+  if (!atual) return recusa("Automação não encontrada.");
   const mudadas = dados(
     await db
       .from("automacoes")
@@ -138,7 +213,17 @@ export async function gravarAutomacao(db: SupabaseClient, barbeariaId: string, t
       .eq("tipo", t)
       .select("id"),
   );
-  return mudadas?.length ? { ok: true } : recusa("Automação não encontrada.");
+  if (!mudadas?.length) return recusa("Automação não encontrada.");
+  if (mudouDePosicao(atual.passos, lidos)) {
+    const hoje = agoraDemo(atual.barbearias.deslocamento_dias).slice(0, 10);
+    await realinhar(
+      db,
+      barbeariaId,
+      mudadas[0].id,
+      t === "lembrete" ? { antes: atual.passos as PassoLembrete[], depois: lidos as PassoLembrete[], hoje } : null,
+    );
+  }
+  return { ok: true };
 }
 
 export async function gravarRetorno(db: SupabaseClient, barbeariaId: string, n: unknown): Promise<Resposta> {
@@ -209,7 +294,12 @@ type Vez = ReturnType<typeof vez>;
 
 /** O rascunho guardado só vale para o passo da vez. */
 const guardado = (s: Seq, v: Vez) => (v && s.rascunho?.passo === v.passo ? s.rascunho : null);
-const falta = (r: Rascunho | null) => r?.texto.match(SOBRA)?.[0] ?? null;
+/** O campo que segura o envio. Os horários de uma mensagem editada se preenchem sozinhos, salvo sem vaga. */
+function falta(r: Rascunho | null): string | null {
+  if (!r) return null;
+  const texto = r.editada ? r.texto.replace(/\{horario_[12]\}/g, "") : r.texto;
+  return r.travada ?? texto.match(SOBRA)?.[0] ?? null;
+}
 
 /** Manual: os devidos. Nos outros, o que está devido e esperando o dono (no automático, só o que travou). */
 function paraRevisar(a: Automacao, s: Seq, v: Vez): boolean {
@@ -386,6 +476,10 @@ export type Ficha = {
     texto: string;
     mimo: string | null;
     editada: boolean;
+    /** O texto editado como está guardado, com os campos de horário. */
+    modelo: string | null;
+    /** `{horario_1}` e `{horario_2}` como aparecem em `texto`. */
+    horarios: string[];
   } | null;
 };
 
@@ -453,16 +547,19 @@ export async function carregarLateral(
   let envio: Ficha["envio"] = null;
   if (s && v) {
     const rascunho = guardado(s, v);
-    // o que o dono não editou é refeito na hora, como no envio
-    const { texto, mimo } = rascunho?.editada ? rascunho : await previaDoPasso(db, barbearia, a, s, v.passo, agora);
+    // o que o dono não editou é refeito na hora, como no envio; no editado, só os horários
+    const previa = await previaDoPasso(db, barbearia, a, s, v.passo, agora);
+    const editado = rascunho?.editada ? rascunho : null;
     envio = {
       passo: v.passo,
       nomePasso: a.passos[v.passo - 1].nome,
       quando: v.quando,
       programado: v.programado,
-      texto,
-      mimo,
-      editada: !!rascunho?.editada,
+      texto: editado ? comHorarios(editado.texto, previa.campos) : previa.texto,
+      mimo: editado ? editado.mimo : previa.mimo,
+      editada: !!editado,
+      modelo: editado?.texto ?? null,
+      horarios: [previa.campos.horario_1 ?? "", previa.campos.horario_2 ?? ""],
     };
   }
   const conversa = conversas.get(cliente.id);
@@ -494,8 +591,9 @@ export async function carregarLateral(
 /**
  * A sequência em aberto desta barbearia e a mensagem da vez. O motor e `enviarModelo` não conferem o pedido de
  * parar: nada que mexa no envio passa daqui para quem pediu, para sequência encerrada ou no modo manual.
+ * `passo` é o que o dono via: a ficha que ficou para trás não mexe no seguinte.
  */
-async function acharAberta(db: SupabaseClient, barbearia: Barbearia, id: unknown) {
+async function acharAberta(db: SupabaseClient, barbearia: Barbearia, id: unknown, passo: unknown) {
   if (typeof id !== "string") return SUMIU;
   const linha = achado(
     await db
@@ -526,7 +624,8 @@ async function acharAberta(db: SupabaseClient, barbearia: Barbearia, id: unknown
     inicio = m ? doBanco(m.inicio) : undefined;
   }
   const v = vez(a, s, agora, inicio);
-  return v ? { a, s, v, agora, inicio } : "Não há mais mensagem para enviar nesta sequência.";
+  if (!v) return "Não há mais mensagem para enviar nesta sequência.";
+  return v.passo === passo ? { a, s, v, agora, inicio } : MUDOU;
 }
 type Aberta = Exclude<Awaited<ReturnType<typeof acharAberta>>, string>;
 
@@ -553,19 +652,32 @@ export async function editarMensagem(db: SupabaseClient, barbearia: Barbearia, i
   if (!escrito) return recusa(`A mensagem vai de 1 a ${MAX_TEXTO} caracteres.`);
   const mimo = lerMimo(dadosDoPedido.mimo);
   if (mimo === false) return recusa("O mimo vai até 40 caracteres, sem chaves.");
-  const p = await acharAberta(db, barbearia, id);
+  const p = await acharAberta(db, barbearia, id, dadosDoPedido.passo);
   if (typeof p === "string") return recusa(p);
 
   const previa = await previaDoPasso(db, barbearia, p.a, p.s, p.v.passo, p.agora);
   const anterior = guardado(p.s, p.v)?.mimo ?? previa.mimo;
   // trocou o mimo: o texto que citava o antigo passa a citar o novo
-  const trocado = anterior && mimo ? escrito.replaceAll(anterior, mimo) : escrito;
+  let trocado = anterior && mimo ? escrito.replaceAll(anterior, mimo) : escrito;
+  // os horários mudam até o envio: onde a tela mostrava um, volta o campo
+  const comVaga = CAMPOS[p.a.tipo].includes("horario_1");
+  if (comVaga) {
+    const { horarios } = dadosDoPedido;
+    const vistos: unknown[] = Array.isArray(horarios) ? horarios.slice(0, 2) : [previa.campos.horario_1, previa.campos.horario_2];
+    for (const [i, visto] of vistos.entries())
+      if (typeof visto === "string" && HORARIO.test(visto)) trocado = trocado.replaceAll(visto, `{horario_${i + 1}}`);
+  }
   const campos = { ...previa.campos };
   delete campos.mimo; // quem decide o mimo é o pedido, inclusive "nenhum"
-  // campo que o dono inseriu é preenchido agora; o que não tiver valor fica entre chaves e trava o envio
+  delete campos.horario_1;
+  delete campos.horario_2;
+  // campo que o dono inseriu é preenchido agora; os de horário, só no envio
+  const final = preencher(trocado, { ...campos, ...(mimo && { mimo }) });
+  const sobra = (comVaga ? final.replace(/\{horario_[12]\}/g, "") : final).match(/\{[^{}]*\}?|\}/)?.[0];
+  if (sobra) return recusa(`Confira as chaves: ${sobra} não tem como ser preenchido. Use só os campos da lista.`);
   const rascunho: Rascunho = {
     passo: p.v.passo,
-    texto: preencher(trocado, { ...campos, ...(mimo && { mimo }) }),
+    texto: final,
     mimo,
     editada: true,
     programadoPara: programadoDe(p),
@@ -573,8 +685,8 @@ export async function editarMensagem(db: SupabaseClient, barbearia: Barbearia, i
   return mudarAberta(db, barbearia.id, p.s, { rascunho });
 }
 
-export async function voltarMensagem(db: SupabaseClient, barbearia: Barbearia, id: unknown): Promise<Resposta> {
-  const p = await acharAberta(db, barbearia, id);
+export async function voltarMensagem(db: SupabaseClient, barbearia: Barbearia, id: unknown, passo: unknown): Promise<Resposta> {
+  const p = await acharAberta(db, barbearia, id, passo);
   if (typeof p === "string") return recusa(p);
   const programadoPara = programadoDe(p);
   let rascunho: Rascunho | null = null;
@@ -590,18 +702,24 @@ export async function voltarMensagem(db: SupabaseClient, barbearia: Barbearia, i
 async function marcarEnvio(db: SupabaseClient, barbearia: Barbearia, p: Aberta, quando: string): Promise<Resposta> {
   if (!p.a.ligada) return recusa("Ligue a automação para enviar.");
   if (p.inicio && quando >= p.inicio) return recusa("O lembrete precisa sair antes do horário do cliente.");
+  const previa = await previaDoPasso(db, barbearia, p.a, p.s, p.v.passo, p.agora);
   let rascunho = guardado(p.s, p.v);
-  if (!rascunho?.editada) {
-    const { texto, mimo } = await previaDoPasso(db, barbearia, p.a, p.s, p.v.passo, p.agora);
-    rascunho = { passo: p.v.passo, texto, mimo, editada: false, programadoPara: null };
-  }
-  const campo = falta(rascunho);
+  if (!rascunho?.editada)
+    rascunho = { passo: p.v.passo, texto: previa.texto, mimo: previa.mimo, editada: false, programadoPara: null };
+  const saindo = rascunho.editada ? comHorarios(rascunho.texto, previa.campos) : rascunho.texto;
+  const campo = saindo.match(SOBRA)?.[0];
   if (campo) return recusa(`Falta preencher ${campo}. Edite a mensagem antes de enviar.`);
-  return mudarAberta(db, barbearia.id, p.s, { rascunho: { ...rascunho, programadoPara: quando } });
+  return mudarAberta(db, barbearia.id, p.s, { rascunho: { ...rascunho, programadoPara: quando, travada: undefined } });
 }
 
-export async function programarEnvio(db: SupabaseClient, barbearia: Barbearia, id: unknown, quando: unknown): Promise<Resposta> {
-  const p = await acharAberta(db, barbearia, id);
+export async function programarEnvio(
+  db: SupabaseClient,
+  barbearia: Barbearia,
+  id: unknown,
+  quando: unknown,
+  passo: unknown,
+): Promise<Resposta> {
+  const p = await acharAberta(db, barbearia, id, passo);
   if (typeof p === "string") return recusa(p);
   if (typeof quando !== "string" || !diaValido(quando.slice(0, 10)) || quando[10] !== "T" || !HORA.test(quando.slice(11)))
     return recusa("Escolha o dia e a hora do envio.");
@@ -611,8 +729,8 @@ export async function programarEnvio(db: SupabaseClient, barbearia: Barbearia, i
 }
 
 /** Marca o envio para agora e roda o motor, que confere tudo de novo antes de mandar. */
-export async function enviarJa(db: SupabaseClient, barbearia: Barbearia, id: unknown): Promise<Resposta> {
-  const p = await acharAberta(db, barbearia, id);
+export async function enviarJa(db: SupabaseClient, barbearia: Barbearia, id: unknown, passo: unknown): Promise<Resposta> {
+  const p = await acharAberta(db, barbearia, id, passo);
   if (typeof p === "string") return recusa(p);
   const marcado = await marcarEnvio(db, barbearia, p, p.agora);
   if (!marcado.ok) return marcado;
@@ -627,8 +745,8 @@ export async function enviarJa(db: SupabaseClient, barbearia: Barbearia, id: unk
 }
 
 /** Avança sem mensagem. O prazo do passo seguinte conta de hoje, senão ele sairia em cima deste. */
-export async function pularPasso(db: SupabaseClient, barbearia: Barbearia, id: unknown): Promise<Resposta> {
-  const p = await acharAberta(db, barbearia, id);
+export async function pularPasso(db: SupabaseClient, barbearia: Barbearia, id: unknown, passo: unknown): Promise<Resposta> {
+  const p = await acharAberta(db, barbearia, id, passo);
   if (typeof p === "string") return recusa(p);
   return mudarAberta(db, barbearia.id, p.s, {
     passo_feito: p.v.passo,

@@ -457,3 +457,26 @@ test("o envio não fica com hora à frente do agora da demo: a resposta do clien
   assert.ok(tarde >= antes && tarde <= agoraDemo(0), tarde);
   assert.equal(await envio("00:00"), `${hoje}T00:00`); // já passou: vale o configurado
 });
+
+test("agendado: simular o dia envia pela data, sem esperar a hora; rodar sem simular compara a hora", async () => {
+  const loja = await novaLoja();
+  await automacao(loja, "sumido", { modo: "semi" });
+  const um = await sumido(loja);
+  const outro = await sumido(loja, { hora: "11:00" });
+  await rodarAutomacoes(db, loja.barbeariaId);
+  const agendar = async (clienteId: string, programadoPara: string) => {
+    const [s] = await sequencias(loja, clienteId);
+    await mudar("sequencias", s.id, { rascunho: { ...s.rascunho, programadoPara } });
+  };
+  await agendar(um, `${hoje}T23:59`);
+  await agendar(outro, `${dia(2)}T23:59`);
+
+  assert.deepEqual(await rodarAutomacoes(db, loja.barbeariaId), NADA);
+  await avancar(loja, 1);
+  assert.equal((await mensagens(loja)).length, 1);
+  await avancar(loja, 1);
+  const msgs = await mensagens(loja);
+  assert.equal(msgs.length, 2);
+  // a hora gravada nunca passa do agora da demo
+  assert.ok(doBanco(msgs[1].em) <= agoraDemo(2), msgs[1].em);
+});

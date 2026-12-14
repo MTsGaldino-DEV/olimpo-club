@@ -41,3 +41,12 @@ test("pedido para parar: espaço especial e acento decomposto", () => {
   assert.equal(pediuParar("nao   quero\tmais"), true);
   assert.equal(pediuParar("na\u0303o quero mais"), true); // "ã" decomposto (NFD)
 });
+test("pedido para parar: os jeitos comuns de pedir", () => {
+  for (const t of [
+    "não quero mais mensagens", "não quero mais essas mensagens", "não quero mais mensagem", "pode parar", "quero sair da lista",
+    "não me mande mais mensagem", "não me manda mais", "não me enviem mais nada", "parar obrigado", "PARAR PFV", "pare, obrigada",
+  ])
+    assert.equal(pediuParar(t), true, t);
+  for (const t of ["vou sair às 18h, tem horário?", "pode parar na porta?", "obrigado", "me manda mais um horário"])
+    assert.equal(pediuParar(t), false, t);
+});

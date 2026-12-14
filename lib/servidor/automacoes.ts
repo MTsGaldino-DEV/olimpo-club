@@ -32,7 +32,15 @@ type Cliente = { id: string; nome: string; nascimento: string | null; lembretes:
 /** `inicio` já em texto local. */
 type Marcacao = { id: string; barbeiro_id: string; cliente_id: string; inicio: string; status: string; servico_ids: string[] };
 type Assinatura = { id: string; cliente_id: string; plano_id: string; vence_em: string; situacao: "ativa" | "cancelada" };
-export type Rascunho = { passo: number; texto: string; mimo: string | null; editada: boolean; programadoPara: string | null };
+export type Rascunho = {
+  passo: number;
+  texto: string;
+  mimo: string | null;
+  editada: boolean;
+  programadoPara: string | null;
+  /** O campo sem valor que segurou o último envio. */
+  travada?: string;
+};
 type Sequencia = {
   id: string;
   automacao_id: string;
@@ -111,6 +119,10 @@ function camposDoAgendamento(base: Base, m: Marcacao): Record<string, string> {
     servicos: m.servico_ids.map((s) => base.servicos.get(s) ?? "Serviço").join(" e "),
   };
 }
+
+/** Mensagem editada guarda `{horario_1}` e `{horario_2}`: os horários são os do momento em que ela sai. */
+export const comHorarios = (texto: string, campos: Record<string, string>) =>
+  preencher(texto, Object.fromEntries(Object.entries(campos).filter(([k]) => k === "horario_1" || k === "horario_2")));
 
 /** O barbeiro ativo que mais atendeu; no empate, o mais recente. `visitas` em ordem de data. */
 export function barbeiroDeCostume(visitas: { barbeiro_id: string }[], ativos: { id: string }[]): string | undefined {
@@ -302,9 +314,11 @@ function livre(anteriores: Sequencia[], hoje: string, pausaDias: number, pediuPa
   );
 }
 
+/** `porData` ("Simular próximo dia"): a demo não espera o relógio, envio agendado sai quando chega o dia. */
 export async function rodarAutomacoes(
   db: SupabaseClient,
   barbeariaId: string,
+  { porData = false } = {},
 ): Promise<{ enviadas: number; paraRevisar: number; encerradas: number }> {
   const total = { enviadas: 0, paraRevisar: 0, encerradas: 0 };
   const barbearia = await carregarBarbearia(db, { id: barbeariaId });
@@ -461,9 +475,12 @@ export async function rodarAutomacoes(
     const atual = (r: Rascunho) => (r.editada || !a.passos[r.passo - 1] ? r : montar(r.passo));
 
     const enviar = async (r: Rascunho, agendado?: string) => {
+      // o guardado continua com os campos: só o que sai é preenchido
+      const texto = r.editada ? comHorarios(r.texto, montarCampos(base, barbearia, cliente, agora)) : r.texto;
       // campo sem valor (agenda lotada, configuração faltando) não vai para o cliente: fica para revisar
-      if (SOBRA.test(r.texto)) {
-        await gravar(s, { rascunho: { ...r, programadoPara: null } });
+      const travada = texto.match(SOBRA)?.[0];
+      if (travada) {
+        await gravar(s, { rascunho: { ...r, programadoPara: null, travada } });
         total.paraRevisar++;
         return;
       }
@@ -472,12 +489,12 @@ export async function rodarAutomacoes(
         sequenciaId: s.id,
         clienteId: s.cliente_id,
         passo: r.passo,
-        texto: r.texto,
+        texto,
         mimo: r.mimo,
         editada: r.editada,
         // nunca à frente do agora da demo: a resposta do cliente ficaria antes da mensagem que ela responde.
         // Agendado para hoje (ou "enviar agora") sai com a hora marcada pelo dono.
-        em: agendado?.startsWith(hoje) ? agendado : [`${hoje}T${a.config.horarioEnvio ?? "10:00"}`, agora].sort()[0],
+        em: [agendado?.startsWith(hoje) ? agendado : `${hoje}T${a.config.horarioEnvio ?? "10:00"}`, agora].sort()[0],
       });
       total.enviadas++;
     };
@@ -485,7 +502,8 @@ export async function rodarAutomacoes(
     const rascunho = s.rascunho;
     // no modo manual nada sai, nem o que foi agendado antes; passo que foi removido também não
     if (rascunho?.programadoPara && a.modo !== "manual" && a.passos[rascunho.passo - 1]) {
-      if (rascunho.programadoPara <= agora) await enviar(atual(rascunho), rascunho.programadoPara);
+      const chegou = porData ? rascunho.programadoPara.slice(0, 10) <= hoje : rascunho.programadoPara <= agora;
+      if (chegou) await enviar(atual(rascunho), rascunho.programadoPara);
       continue;
     }
 
