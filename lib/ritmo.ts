@@ -9,8 +9,9 @@ export type Ritmo = {
   usaPadrao: boolean;
 };
 
-/** `visitas`: dias de atendimentos já feitos, em ordem. */
-export function ritmo(visitas: string[], cfg: { padraoDias: number; usarRitmo: boolean }, hoje: string): Ritmo {
+/** `visitas`: dias de atendimentos já feitos, em qualquer ordem e com repetidos (ordena e deduplica aqui). */
+export function ritmo(visitasBrutas: string[], cfg: { padraoDias: number; usarRitmo: boolean }, hoje: string): Ritmo {
+  const visitas = [...new Set(visitasBrutas)].sort();
   const usaRitmo = cfg.usarRitmo && visitas.length >= 3;
   let intervalo: number | null = null;
   let limiteDias = cfg.padraoDias;
@@ -31,6 +32,7 @@ export function ehSumido(r: Ritmo, temHorarioFuturo: boolean, hoje: string): boo
 export function textoRitmo(r: Ritmo): string {
   if (r.faltam === null) return "Sem visitas ainda";
   const inicio = r.usaPadrao ? `Ritmo: padrão de ${r.limiteDias} dias` : `Ritmo: a cada ${r.intervalo} dias`;
-  const fim = r.faltam > 0 ? `faltam ${r.faltam} dias` : r.faltam === 0 ? "vira sumido hoje" : `sumido há ${-r.faltam} dias`;
+  const dias = (n: number) => `${n} ${n === 1 ? "dia" : "dias"}`;
+  const fim = r.faltam > 0 ? `faltam ${dias(r.faltam)}` : r.faltam === 0 ? "vira sumido hoje" : `sumido há ${dias(-r.faltam)}`;
   return `${inicio} · vira sumido no dia ${r.limiteDias} · ${fim}`;
 }

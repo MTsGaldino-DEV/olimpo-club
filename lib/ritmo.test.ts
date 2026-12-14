@@ -35,3 +35,11 @@ test("textos: hoje, padrão e sem visitas", () => {
   );
   assert.equal(textoRitmo(ritmo([], cfg, "2026-12-14")), "Sem visitas ainda");
 });
+test("ordem do banco e dois serviços no mesmo dia não mudam o ritmo", () => {
+  const embaralhado = ["2026-11-18", "2026-09-16", "2026-10-28", "2026-10-07", "2026-10-07"];
+  assert.deepEqual(ritmo(embaralhado, cfg, "2026-12-14"), ritmo(a21, cfg, "2026-12-14"));
+});
+test("singular quando falta ou passou 1 dia", () => {
+  assert.equal(textoRitmo(ritmo(a21, cfg, "2026-12-19")), "Ritmo: a cada 21 dias · vira sumido no dia 32 · faltam 1 dia");
+  assert.equal(textoRitmo(ritmo(a21, cfg, "2026-12-21")), "Ritmo: a cada 21 dias · vira sumido no dia 32 · sumido há 1 dia");
+});
