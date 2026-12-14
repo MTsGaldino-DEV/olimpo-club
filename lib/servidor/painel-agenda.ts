@@ -19,10 +19,10 @@ export type PedidoEncaixe = {
 export type ClienteAchado = { id: string; nome: string; whatsapp: string };
 
 const HORA = /^([01]\d|2[0-3]):[0-5]\d$/;
-const recusa = (mensagem: string): Resposta => ({ ok: false, mensagem });
+export const recusa = (mensagem: string): Resposta => ({ ok: false, mensagem });
 const invalido = (mensagem: string): Resultado => ({ ok: false, erro: "invalido", mensagem });
 const NAO_ENCONTRADO = "Agendamento não encontrado.";
-const objeto = (v: unknown): Record<string, unknown> => (typeof v === "object" && v !== null ? (v as Record<string, unknown>) : {});
+export const objeto = (v: unknown): Record<string, unknown> => (typeof v === "object" && v !== null ? (v as Record<string, unknown>) : {});
 
 export async function criarBloqueio(db: SupabaseClient, barbeariaId: string, pedido: unknown): Promise<Resposta> {
   const { barbeiroId, dia, de, ate, motivo } = objeto(pedido);

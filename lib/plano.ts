@@ -9,6 +9,10 @@ export function cicloInicio(assinaturaInicio: string, hoje: string): string {
   return addMeses(assinaturaInicio, k);
 }
 
+/** Quantos dos `dias` (atendimentos que usaram o plano) caem no ciclo que começa em `ciclo`. */
+export const usosNoCiclo = (assinaturaInicio: string, dias: string[], ciclo: string) =>
+  dias.filter((d) => cicloInicio(assinaturaInicio, d) === ciclo).length;
+
 type Item = { servicoId: string; preco: number; incluso: boolean };
 
 export function aplicarPlano(e: {

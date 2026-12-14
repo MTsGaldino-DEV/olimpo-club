@@ -1,7 +1,7 @@
 // Leituras do banco para o servidor. O cliente admin ignora a RLS: toda consulta filtra por barbearia.
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { addDias, hhmm, limparWhatsapp, minutos } from "../horarios.ts";
-import { cicloInicio } from "../plano.ts";
+import { cicloInicio, usosNoCiclo } from "../plano.ts";
 import { agoraDemo, doBanco, paraBanco } from "../relogio.ts";
 import type { Assinatura, Barbeiro, Expediente, Ocupado, Plano, Servico } from "../tipos.ts";
 
@@ -152,9 +152,8 @@ export async function planoDoCliente(
       .neq("status", "cancelado")
       .gte("inicio", paraBanco(`${ciclo}T00:00`)),
   ]);
-  const usadosNoCiclo = (dados(usos) ?? []).filter(
-    (u) => cicloInicio(assinatura.inicio, doBanco(u.inicio).slice(0, 10)) === ciclo,
-  ).length;
+  const dias = (dados(usos) ?? []).map((u) => doBanco(u.inicio).slice(0, 10));
+  const usadosNoCiclo = usosNoCiclo(assinatura.inicio, dias, ciclo);
   return { plano: dados(plano) as unknown as Plano | null, assinatura, usadosNoCiclo };
 }
 

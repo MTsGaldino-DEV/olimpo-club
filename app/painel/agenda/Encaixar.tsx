@@ -151,7 +151,8 @@ function Formulario({ barbeiros, servicos, dia, hoje, aoFechar }: Props & { aoFe
   );
 }
 
-function Busca({ aoEscolher, aoCadastrar }: { aoEscolher: (c: ClienteAchado) => void; aoCadastrar: () => void }) {
+/** Busca de cliente cadastrado. Sem `aoCadastrar`, não oferece "Cliente novo". */
+export function Busca({ aoEscolher, aoCadastrar }: { aoEscolher: (c: ClienteAchado) => void; aoCadastrar?: () => void }) {
   const [texto, setTexto] = useState("");
   const [resposta, setResposta] = useState<{ texto: string; clientes: ClienteAchado[] | null } | null>(null);
   const curto = texto.trim().length < 2;
@@ -203,9 +204,11 @@ function Busca({ aoEscolher, aoCadastrar }: { aoEscolher: (c: ClienteAchado) => 
           ))}
         </ul>
       )}
-      <button type="button" className={`${ligacao} mt-1.5`} onClick={aoCadastrar}>
-        Cliente novo
-      </button>
+      {aoCadastrar && (
+        <button type="button" className={`${ligacao} mt-1.5`} onClick={aoCadastrar}>
+          Cliente novo
+        </button>
+      )}
     </div>
   );
 }
