@@ -219,7 +219,18 @@ export async function enviarModelo(
     mimo: p.mimo,
   });
   // 23505: esse passo já saiu (um_envio_por_passo); a sequência avança do mesmo jeito
-  if (r.error?.code !== "23505") dados(r);
+  if (r.error?.code !== "23505") {
+    dados(r);
+    // quem responder a uma automação é atendido pelo agente, mesmo com a conversa antes fechada
+    dados(
+      await db
+        .from("conversas")
+        .update({ estado: "agente", motivo: null })
+        .eq("barbearia_id", p.barbeariaId)
+        .eq("id", conversa.id)
+        .eq("estado", "fechada"),
+    );
+  }
   dados(
     await db
       .from("sequencias")

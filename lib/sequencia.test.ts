@@ -32,7 +32,8 @@ test("eventos param a sequência", () => {
   // quem respondeu e depois pagou ou cancelou não fica aberto, senão a próxima cobrança não sai
   assert.equal(aoEvento("respondeu", "pago"), "pago");
   assert.equal(aoEvento("respondeu", "cancelou_plano"), "encerrada");
-  assert.equal(aoEvento("respondeu", "pediu_parar"), "respondeu");
+  // "nunca mais entra": vale também para quem já tinha respondido
+  assert.equal(aoEvento("respondeu", "pediu_parar"), "parou");
 });
 test("pausa de 60 dias depois de sem resposta", () => {
   const ult = { estado: "sem_resposta" as const, encerradaEm: "2026-12-18" };

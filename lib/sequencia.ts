@@ -22,8 +22,8 @@ export function aoEvento(
   e: EstadoSeq,
   ev: "agendou" | "respondeu" | "pediu_parar" | "pago" | "cancelou_plano",
 ): EstadoSeq {
-  // quem só respondeu ainda volta, paga ou cancela; parar de receber é só para quem está na sequência
-  if (e !== "na_sequencia" && !(e === "respondeu" && (ev === "agendou" || ev === "pago" || ev === "cancelou_plano"))) return e;
+  // quem só respondeu ainda volta, paga, cancela ou pede para parar
+  if (e !== "na_sequencia" && !(e === "respondeu" && ev !== "respondeu")) return e;
   const destino = { agendou: "voltou", respondeu: "respondeu", pediu_parar: "parou", pago: "pago", cancelou_plano: "encerrada" } as const;
   return destino[ev];
 }

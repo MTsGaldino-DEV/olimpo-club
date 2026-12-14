@@ -9,7 +9,7 @@ import { AUTOMACOES } from "../../lib/demo/barbearias.ts";
 import { addDias } from "../../lib/horarios.ts";
 import { FORA_DA_JANELA } from "../../lib/mensagens.ts";
 import { hojeDemo, paraBanco } from "../../lib/relogio.ts";
-import { rodarAutomacoes } from "../../lib/servidor/automacoes.ts";
+import { enviarModelo, rodarAutomacoes } from "../../lib/servidor/automacoes.ts";
 import {
   carregarCaixa,
   carregarChat,
@@ -257,4 +257,135 @@ test("caixa, conversa, contatos e contador", async () => {
   assert.equal(new Set(contatos.map((c) => c.whatsapp)).size, contatos.length);
   assert.ok([SUMIDO, PARA, OUTRO, NOVO].every((w) => contatos.some((c) => c.whatsapp === w)));
   assert.deepEqual((await carregarContatos(dono, b, "Cliente 2")).map((c) => c.whatsapp), [PARA]);
+});
+
+// --- regras de resposta e de envio. A loja avançou 2 dias nos testes de cima: aqui ela volta para hoje. ---
+
+async function voltarAoHoje() {
+  assert.equal((await db.from("barbearias").update({ deslocamento_dias: 0 }).eq("id", loja.barbeariaId)).error, null);
+}
+
+async function automacao(tipo: "lembrete" | "aniversario", ligada: boolean): Promise<string> {
+  const { config, passos } = AUTOMACOES.find((a) => a.tipo === tipo)!;
+  const r = await db
+    .from("automacoes")
+    .upsert({ barbearia_id: loja.barbeariaId, tipo, ligada, modo: "automatico", config, passos }, { onConflict: "barbearia_id,tipo" })
+    .select("id")
+    .single();
+  assert.equal(r.error, null);
+  return r.data!.id;
+}
+async function idDoSumido(): Promise<string> {
+  const r = await db.from("automacoes").select("id").eq("barbearia_id", loja.barbeariaId).eq("tipo", "sumido").single();
+  assert.equal(r.error, null);
+  return r.data!.id;
+}
+const novoCliente = async (whatsapp: string) => (await criarClientes(db, loja.barbeariaId, [whatsapp]))[0];
+async function sequencia(automacao_id: string, cliente_id: string, campos: object = {}): Promise<string> {
+  const r = await db
+    .from("sequencias")
+    .insert({ barbearia_id: loja.barbeariaId, automacao_id, cliente_id, iniciada_em: hoje, ...campos })
+    .select("id")
+    .single();
+  assert.equal(r.error, null);
+  return r.data!.id;
+}
+async function estadoDe(id: string) {
+  const r = await db.from("sequencias").select("estado, encerrada_em").eq("id", id).single();
+  assert.equal(r.error, null);
+  return [r.data!.estado, r.data!.encerrada_em];
+}
+
+test("PARAR depois de já ter respondido também vale", async () => {
+  await voltarAoHoje();
+  const id = await novoCliente("33955550011");
+  const seq = await sequencia(await idDoSumido(), id);
+  await receber("33955550011", "Quando tem horário?");
+  assert.deepEqual(await estadoDe(seq), ["respondeu", null]);
+  await receber("33955550011", "parar");
+  assert.deepEqual(await estadoDe(seq), ["parou", hoje]);
+  assert.deepEqual(await naoChamar(id), ["sumido"]);
+});
+
+test("PARAR sem sequência em aberto vale para a automação da mais recente, sem mexer no histórico", async () => {
+  await voltarAoHoje();
+  const id = await novoCliente("33955550012");
+  const dia = (n: number) => addDias(hoje, n);
+  const antiga = await sequencia(await automacao("aniversario", false), id, {
+    estado: "voltou", iniciada_em: dia(-100), ultimo_envio: dia(-100), passo_feito: 1,
+  });
+  const recente = await sequencia(await idDoSumido(), id, {
+    estado: "respondeu", iniciada_em: dia(-30), ultimo_envio: dia(-20), encerrada_em: dia(-13), passo_feito: 2,
+  });
+  await receber("33955550012", "PARAR");
+  assert.deepEqual(await naoChamar(id), ["sumido"]);
+  assert.deepEqual(await estadoDe(antiga), ["voltou", null]);
+  assert.deepEqual(await estadoDe(recente), ["respondeu", dia(-13)]);
+
+  // quem nunca recebeu nada não entra em lista nenhuma
+  const semNada = await novoCliente("33955550013");
+  await receber("33955550013", "PARAR");
+  assert.deepEqual(await naoChamar(semNada), []);
+});
+
+test("resposta comum não para o lembrete: o segundo sai. PARAR para", async () => {
+  await voltarAoHoje();
+  await automacao("lembrete", true);
+  const [numero, id] = ["33955550014", await novoCliente("33955550014")];
+  const horario = (horas: number) => ({
+    inicio: new Date(Date.now() + horas * 3600_000).toISOString(),
+    fim: new Date(Date.now() + (horas + 0.5) * 3600_000).toISOString(),
+  });
+  const ag = await db
+    .from("agendamentos")
+    .insert({
+      barbearia_id: loja.barbeariaId, barbeiro_id: loja.barbeiroIds[1], cliente_id: id, ...horario(23),
+      servico_ids: [loja.servicoIds.corte], total: 50, origem: "cliente", criado_em: "2020-01-01T10:00:00-03:00",
+    })
+    .select("id")
+    .single();
+  assert.equal(ag.error, null);
+  const enviados = async () =>
+    (await mensagens((await conversa(numero)).id)).filter((m) => m.autor === "automacao").length;
+  const lembrete = async () => {
+    const r = await db.from("sequencias").select("id, estado, passo_feito").eq("cliente_id", id).single();
+    assert.equal(r.error, null);
+    return r.data!;
+  };
+
+  await rodarAutomacoes(dono, loja.barbeariaId);
+  assert.equal(await enviados(), 1);
+  await receber(numero, "Beleza, estarei lá");
+  assert.equal((await lembrete()).estado, "na_sequencia");
+  assert.equal((await db.from("agendamentos").update(horario(1)).eq("id", ag.data!.id)).error, null);
+  await rodarAutomacoes(dono, loja.barbeariaId);
+  assert.equal(await enviados(), 2);
+  assert.deepEqual([(await lembrete()).estado, (await lembrete()).passo_feito], ["na_sequencia", 2]);
+
+  await receber(numero, "parar");
+  assert.equal((await lembrete()).estado, "parou");
+  assert.deepEqual(await naoChamar(id), ["lembrete"]);
+});
+
+test("envio de automação devolve a conversa fechada ao agente; os outros estados ficam", async () => {
+  await voltarAoHoje();
+  const aniversario = await automacao("aniversario", false);
+  const enviar = async (whatsapp: string, estado: string, motivo: string | null) => {
+    const clienteId = await novoCliente(whatsapp);
+    await inserir("conversas", { barbearia_id: loja.barbeariaId, cliente_id: clienteId, whatsapp, estado, motivo });
+    await enviarModelo(dono, {
+      barbeariaId: loja.barbeariaId, sequenciaId: await sequencia(aniversario, clienteId), clienteId,
+      passo: 1, texto: "Parabéns!", mimo: null, editada: false, em: `${hoje}T00:00`,
+    });
+    const c = await conversa(whatsapp);
+    return [c.estado, c.motivo];
+  };
+  assert.deepEqual(await enviar("33955550015", "fechada", "Voltou a escrever"), ["agente", null]);
+  assert.deepEqual(await enviar("33955550016", "dono", null), ["dono", null]);
+  assert.deepEqual(await enviar("33955550017", "precisa_voce", "Pediu uma pessoa"), ["precisa_voce", "Pediu uma pessoa"]);
+
+  // e a resposta chega no agente (o manual passa para o dono)
+  await receber("33955550015", "Valeu!");
+  const c = await conversa("33955550015");
+  assert.deepEqual([c.estado, c.motivo], ["precisa_voce", SEM_AGENTE]);
 });

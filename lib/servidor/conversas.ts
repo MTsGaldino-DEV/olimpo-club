@@ -6,7 +6,8 @@ import { limparWhatsapp } from "../horarios.ts";
 import { FORA_DA_JANELA, janelaAberta, pediuParar } from "../mensagens.ts";
 import { agoraDemo, doBanco, instanteDemo } from "../relogio.ts";
 import { whatsappCompleto } from "../rotulos.ts";
-import { aoEvento } from "../sequencia.ts";
+import { aoEvento, type EstadoSeq } from "../sequencia.ts";
+import type { TipoAutomacao } from "../tipos.ts";
 import { acharOuCriarConversa } from "./automacoes.ts";
 import { achado, dados, todas } from "./carregar.ts";
 import { objeto, procurarClientes, recusa, type Resposta } from "./painel-agenda.ts";
@@ -97,7 +98,11 @@ export async function receberMensagem(
   return { conversaId: conversa.id };
 }
 
-/** Sequências ativas do cliente: quem pede para parar não recebe mais aquele tipo; os outros só responderam. */
+/**
+ * Resposta comum: as sequências na fila viram "respondeu", menos o lembrete, que continua lembrando.
+ * Pedido para parar: vale para as em aberto, já respondidas ou não; sem nenhuma, para a automação da mais
+ * recente. Nos dois casos o tipo entra em `nao_chamar`.
+ */
 async function responderSequencias(
   db: SupabaseClient,
   barbeariaId: string,
@@ -105,22 +110,35 @@ async function responderSequencias(
   parar: boolean,
   hoje: string,
 ) {
-  const mudadas = dados(
+  const dele = dados(
     await db
       .from("sequencias")
-      .update({
-        estado: aoEvento("na_sequencia", parar ? "pediu_parar" : "respondeu"),
-        // quem só respondeu é encerrado pelo motor, depois do prazo para agendar
-        ...(parar && { encerrada_em: hoje }),
-        rascunho: null,
-      })
+      .select("id, estado, encerrada_em, automacoes(tipo)")
       .eq("barbearia_id", barbeariaId)
       .eq("cliente_id", cliente.id)
-      .eq("estado", "na_sequencia")
-      .select("automacoes(tipo)"),
-  ) as unknown as { automacoes: { tipo: string } }[] | null;
-  if (!parar || !mudadas?.length) return;
-  const nao_chamar = [...new Set([...cliente.nao_chamar, ...mudadas.map((s) => s.automacoes.tipo)])];
+      .order("ultimo_envio", { ascending: false, nullsFirst: false })
+      .order("iniciada_em", { ascending: false }),
+  ) as unknown as { id: string; estado: EstadoSeq; encerrada_em: string | null; automacoes: { tipo: TipoAutomacao } }[];
+  const abertas = dele.filter((s) => s.estado === "na_sequencia" || (s.estado === "respondeu" && !s.encerrada_em));
+  const mudam = parar ? abertas : abertas.filter((s) => s.estado === "na_sequencia" && s.automacoes.tipo !== "lembrete");
+  if (mudam.length)
+    dados(
+      await db
+        .from("sequencias")
+        .update({
+          estado: aoEvento("na_sequencia", parar ? "pediu_parar" : "respondeu"),
+          // quem só respondeu é encerrado pelo motor, depois do prazo para agendar
+          ...(parar && { encerrada_em: hoje }),
+          rascunho: null,
+        })
+        .eq("barbearia_id", barbeariaId)
+        .in("id", mudam.map((s) => s.id))
+        .in("estado", ["na_sequencia", "respondeu"]), // quem acabou de agendar já virou "voltou"
+    );
+  if (!parar) return;
+  const tipos = (abertas.length ? abertas : dele.slice(0, 1)).map((s) => s.automacoes.tipo);
+  if (!tipos.length) return;
+  const nao_chamar = [...new Set([...cliente.nao_chamar, ...tipos])];
   dados(await db.from("clientes").update({ nao_chamar }).eq("barbearia_id", barbeariaId).eq("id", cliente.id));
 }
 
