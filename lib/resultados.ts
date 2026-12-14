@@ -20,7 +20,7 @@ function porSequencia(envios: Envio[]): Envio[][] {
 }
 
 export function retornos(envios: Envio[], ags: Ag[], prazoDias: number): Retorno[] {
-  const out: Retorno[] = [];
+  const out: (Retorno & { envioEm: string })[] = [];
   for (const seq of porSequencia(envios)) {
     const candidatos = ags
       .filter((a) => a.clienteId === seq[0].clienteId && a.status !== "cancelado")
@@ -33,12 +33,15 @@ export function retornos(envios: Envio[], ags: Ag[], prazoDias: number): Retorno
       if (min > prazoDias * 1440) continue;
       out.push({
         sequenciaId: envio.sequenciaId, clienteId: a.clienteId, agendamentoId: a.id,
-        passo: envio.passo, dias: Math.floor(min / 1440), valor: a.total, em: a.criadoEm,
+        passo: envio.passo, dias: Math.floor(min / 1440), valor: a.total, em: a.criadoEm, envioEm: envio.em,
       });
       break;
     }
   }
-  return out;
+  // Um agendamento é retorno uma vez só: fica com a sequência cujo envio foi o mais recente; empate, a primeira da entrada.
+  return out
+    .filter((r) => !out.some((o) => o.agendamentoId === r.agendamentoId && (o.envioEm > r.envioEm || (o.envioEm === r.envioEm && out.indexOf(o) < out.indexOf(r)))))
+    .map(({ envioEm, ...r }) => r);
 }
 
 export function funil(envios: Envio[], respondidas: string[], rets: Retorno[], ags: Ag[], agora: string) {

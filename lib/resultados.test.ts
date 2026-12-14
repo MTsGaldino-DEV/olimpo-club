@@ -44,3 +44,15 @@ test("limites do prazo, mesmo instante e sem retornos", () => {
   assert.equal(resumo(env, []).tempoMedioDias, null);
   assert.equal(numerosDoMes([], "2026-12", "2026-12-14T12:00").ticketMedio, 0);
 });
+
+test("um agendamento é retorno uma vez só, da sequência com o envio mais recente", () => {
+  const env = [e("sA", "c9", 1, "2026-12-01T10:00"), e("sB", "c9", 1, "2026-12-03T10:00")];
+  const g9: Ag = { id: "g9", clienteId: "c9", criadoEm: "2026-12-04T09:00", inicio: "2026-12-10T10:00", total: 80, status: "marcado" };
+  const r = retornos(env, [g9], 7);
+  assert.equal(r.length, 1);
+  assert.equal(r[0].sequenciaId, "sB");
+  assert.equal(resumo(env, r).faturamento, 80);
+  // empate no envio: fica a primeira sequência da entrada
+  const empate = [e("sA", "c9", 1, "2026-12-03T10:00"), e("sB", "c9", 1, "2026-12-03T10:00")];
+  assert.deepEqual(retornos(empate, [g9], 7).map((x) => x.sequenciaId), ["sA"]);
+});
