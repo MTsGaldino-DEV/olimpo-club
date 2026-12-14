@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { faixaHoras, posicao, type Agendamento, type Bloqueio } from "@/lib/agenda";
 import { diaSemana, hhmm, horaCurta, minutos } from "@/lib/horarios";
 import type { Barbeiro, Expediente } from "@/lib/tipos";
+import { Bloqueado } from "./Bloqueado";
 import { Cartao } from "./Cartao";
 
 const ALTURA_HORA = 96; // px: um horário de 30 min ainda mostra nome, hora, serviço e etiqueta
@@ -84,14 +85,12 @@ export function Grade({ colunas, agendamentos, bloqueios, expediente, agora }: O
               const i = b.barbeiroId ? pistas.findIndex((x) => x.id === b.barbeiroId) : 0;
               if (!p || i < 0) return null;
               return (
-                <div
+                <Bloqueado
                   key={b.id}
-                  title={`${b.motivo || "Bloqueado"} · ${b.inicio.slice(11)}–${b.fim.slice(11)}`}
-                  className="absolute overflow-hidden rounded-lg border border-dashed border-suave/40 bg-line px-1.5 py-0.5 text-[10.5px] font-semibold text-suave"
+                  bloqueio={b}
+                  barbeiro={b.barbeiroId ? pistas[i].nome : "Todos"}
                   style={{ top: px(p.topo), height: px(p.altura), ...lado(i, b.barbeiroId ? pistas.length : 1) }}
-                >
-                  <span className="block truncate">{b.motivo || "Bloqueado"}</span>
-                </div>
+                />
               );
             })}
 

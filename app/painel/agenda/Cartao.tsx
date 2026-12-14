@@ -6,7 +6,7 @@ import { brl } from "@/lib/horarios";
 import { diaCurto, mascaraWhatsapp } from "@/lib/rotulos";
 import type { Barbeiro } from "@/lib/tipos";
 import { cancelarNoPainel, marcarFalta } from "./acoes";
-import { botao, botaoEscuro, Dialogo, Recado, useEnvio } from "./Dialogo";
+import { botao, Confirmacao, Dados, Dialogo, Recado, useEnvio } from "./Dialogo";
 
 type Props = { agendamento: Agendamento; barbeiro: Barbeiro };
 
@@ -61,7 +61,7 @@ function Detalhe({ agendamento: a, barbeiro, passou, aoFechar }: Props & { passo
   const fechar = () => dialogo.current?.close();
   const { recado, enviando, enviar } = useEnvio(fechar);
   const [confirmando, setConfirmando] = useState<keyof typeof ACOES | null>(null);
-  const linhas = [
+  const linhas: [string, string][] = [
     ["WhatsApp", mascaraWhatsapp(a.whatsapp)],
     ["Quando", `${diaCurto(a.inicio.slice(0, 10))} · ${a.inicio.slice(11)}–${a.fim.slice(11)}`],
     ["Barbeiro", barbeiro.nome],
@@ -73,25 +73,15 @@ function Detalhe({ agendamento: a, barbeiro, passou, aoFechar }: Props & { passo
 
   return (
     <Dialogo ref={dialogo} titulo={a.cliente} aoFechar={aoFechar}>
-      <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
-        {linhas.map(([nome, valor]) => (
-          <div key={nome} className="contents">
-            <dt className="text-suave">{nome}</dt>
-            <dd className="font-semibold">{valor}</dd>
-          </div>
-        ))}
-      </dl>
+      <Dados linhas={linhas} />
       <Recado texto={recado} />
       {confirmando ? (
-        <div role="group" aria-label="Confirmar" className="mt-4 flex items-center justify-end gap-2">
-          <p className="mr-auto font-semibold">{ACOES[confirmando].pergunta}</p>
-          <button type="button" autoFocus disabled={enviando} className={botao} onClick={() => setConfirmando(null)}>
-            Voltar
-          </button>
-          <button type="button" disabled={enviando} className={botaoEscuro} onClick={() => enviar(() => ACOES[confirmando].executar(a.id))}>
-            {enviando ? "Salvando…" : ACOES[confirmando].sim}
-          </button>
-        </div>
+        <Confirmacao
+          {...ACOES[confirmando]}
+          enviando={enviando}
+          aoVoltar={() => setConfirmando(null)}
+          aoConfirmar={() => enviar(() => ACOES[confirmando].executar(a.id))}
+        />
       ) : (
         <div className="mt-4 flex justify-end gap-2">
           <button type="button" className={`${botao} mr-auto`} onClick={fechar}>

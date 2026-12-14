@@ -65,6 +65,13 @@ export async function procurarClientes(db: SupabaseClient, barbeariaId: string, 
   return dados(await filtrados.order("nome").limit(8)) ?? [];
 }
 
+export async function apagarBloqueio(db: SupabaseClient, barbeariaId: string, id: unknown): Promise<Resposta> {
+  const apagados =
+    typeof id === "string" &&
+    achado(await db.from("bloqueios").delete().eq("barbearia_id", barbeariaId).eq("id", id).select("id"));
+  return apagados && apagados.length ? { ok: true } : recusa("Bloqueio não encontrado.");
+}
+
 export async function criarEncaixe(db: SupabaseClient, barbeariaId: string, pedido: unknown): Promise<Resultado> {
   const { clienteId, novo, barbeiroId, inicio, servicoIds } = objeto(pedido);
   if (typeof barbeiroId !== "string" || typeof inicio !== "string") return invalido("Confira o barbeiro e o horário.");
@@ -76,11 +83,9 @@ export async function criarEncaixe(db: SupabaseClient, barbeariaId: string, pedi
     const { nome, whatsapp } = objeto(novo);
     if (clienteId !== undefined || typeof nome !== "string" || typeof whatsapp !== "string")
       return invalido("Escolha um cliente ou cadastre um novo.");
-    // número já cadastrado com outro nome: encaixar como "novo" renomearia a pessoa
-    const atual = (await acharCliente(db, barbeariaId, whatsapp))?.nome.trim();
-    if (atual && atual.toLocaleLowerCase("pt-BR") !== nome.trim().toLocaleLowerCase("pt-BR"))
-      return invalido(`Esse WhatsApp já é de ${atual}. Escolha o cliente na busca.`);
-    cliente = { whatsapp, nome };
+    // número já cadastrado: vale o cadastro, o nome digitado não reescreve o que está lá
+    const atual = await acharCliente(db, barbeariaId, whatsapp);
+    cliente = atual?.nome.trim() ? { id: atual.id } : { whatsapp, nome };
   }
   return agendar(db, { barbeariaId, barbeiroId, inicio, servicoIds, cliente, origem: "encaixe", foraDaGrade: true });
 }

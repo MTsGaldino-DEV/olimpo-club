@@ -40,6 +40,18 @@ export function Dialogo({
 
 const FALHA = "Não deu para salvar. Tente de novo.";
 
+/** Pares rótulo e valor do detalhe. */
+export const Dados = ({ linhas }: { linhas: [string, string][] }) => (
+  <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
+    {linhas.map(([nome, valor]) => (
+      <div key={nome} className="contents">
+        <dt className="text-suave">{nome}</dt>
+        <dd className="font-semibold">{valor}</dd>
+      </div>
+    ))}
+  </dl>
+);
+
 /** Envia uma ação; a recusa (ou a falha) fica em `recado`, o sucesso chama `aoDarCerto`. */
 export function useEnvio(aoDarCerto: () => void) {
   const [recado, setRecado] = useState("");
@@ -56,6 +68,33 @@ export function useEnvio(aoDarCerto: () => void) {
       }
     });
   return { recado, enviando, enviar };
+}
+
+/** Segundo clique das ações que não têm volta. O foco começa no "Voltar". */
+export function Confirmacao({
+  pergunta,
+  sim,
+  enviando,
+  aoVoltar,
+  aoConfirmar,
+}: {
+  pergunta: string;
+  sim: string;
+  enviando: boolean;
+  aoVoltar: () => void;
+  aoConfirmar: () => void;
+}) {
+  return (
+    <div role="group" aria-label="Confirmar" className="mt-4 flex items-center justify-end gap-2">
+      <p className="mr-auto font-semibold">{pergunta}</p>
+      <button type="button" autoFocus disabled={enviando} className={botao} onClick={aoVoltar}>
+        Voltar
+      </button>
+      <button type="button" disabled={enviando} className={botaoEscuro} onClick={aoConfirmar}>
+        {enviando ? "Salvando…" : sim}
+      </button>
+    </div>
+  );
 }
 
 export const Recado = ({ texto }: { texto: string }) => (

@@ -29,11 +29,12 @@ const NAO_ENCONTRADO = "Agendamento não encontrado.";
 
 const inicioValido = (inicio: string) => /^.{10}T([01]\d|2[0-3]):[0-5]\d$/.test(inicio) && diaValido(inicio.slice(0, 10));
 
-function erroDoPrazo(inicio: string, agora: string): Resultado | null {
+/** `noMinuto`: aceita o minuto atual (encaixe de quem já está no balcão). */
+function erroDoPrazo(inicio: string, agora: string, noMinuto = false): Resultado | null {
   const dia = inicio.slice(0, 10);
   const hoje = agora.slice(0, 10);
   if (dia < hoje || dia > addDias(hoje, 60)) return invalido("Dia fora do período de agendamento.");
-  return inicio > agora ? null : invalido("Esse horário já passou.");
+  return inicio > agora || (noMinuto && inicio === agora) ? null : invalido("Esse horário já passou.");
 }
 
 /** Barbeiros livres na hora, na ordem. Fora da grade do expediente é inválido; na grade e sem vaga, ocupado. */
@@ -83,7 +84,8 @@ export async function agendar(db: SupabaseClient, p: PedidoAgendamento): Promise
   if (!pedidoValido(p.servicoIds, servicos)) return invalido("Escolha serviços válidos.");
   const ids = barbeiros.map((b) => b.id).filter((id) => p.barbeiroId === "qualquer" || id === p.barbeiroId);
   if (ids.length === 0) return invalido("Barbeiro inválido.");
-  const foraDoPrazo = erroDoPrazo(p.inicio, agora);
+  const encaixe = !!p.foraDaGrade && p.origem === "encaixe";
+  const foraDoPrazo = erroDoPrazo(p.inicio, agora, encaixe);
   if (foraDoPrazo) return foraDoPrazo;
 
   // Cliente: quem já existe vem por id ou WhatsApp; os dados enviados são conferidos antes de gravar.
@@ -127,7 +129,7 @@ export async function agendar(db: SupabaseClient, p: PedidoAgendamento): Promise
 
   const { min } = somar(p.servicoIds, servicos);
   let livres = [ids[0]];
-  if (p.foraDaGrade && p.origem === "encaixe") {
+  if (encaixe) {
     if (p.barbeiroId === "qualquer") return invalido("Escolha o barbeiro do encaixe.");
   } else {
     const vagos = barbeirosLivres(barbearia.expediente, ocupacao, ids, p.inicio, min, agora);

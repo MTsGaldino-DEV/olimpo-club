@@ -35,6 +35,7 @@ function Formulario({ barbeiros, servicos, dia, hoje, aoFechar }: Props & { aoFe
   const [novo, setNovo] = useState(false);
   const [whatsapp, setWhatsapp] = useState("");
   const [selecionados, setSelecionados] = useState<string[]>([]);
+  const ultimoDia = addDias(hoje, 60);
 
   return (
     <Dialogo ref={dialogo} titulo="Encaixar cliente" aoFechar={aoFechar}>
@@ -107,7 +108,7 @@ function Formulario({ barbeiros, servicos, dia, hoje, aoFechar }: Props & { aoFe
         <div className="grid grid-cols-2 gap-3">
           <label className={rotulo}>
             Dia
-            <input type="date" name="dia" required min={hoje} max={addDias(hoje, 60)} defaultValue={dia} className={campo} />
+            <input type="date" name="dia" required min={hoje} max={ultimoDia} defaultValue={dia < ultimoDia ? dia : ultimoDia} className={campo} />
           </label>
           <label className={rotulo}>
             Hora

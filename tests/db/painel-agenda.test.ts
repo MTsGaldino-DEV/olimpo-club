@@ -3,8 +3,16 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { after, before, test } from "node:test";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { agoraDemo, doBanco } from "../../lib/relogio.ts";
 import { agendar } from "../../lib/servidor/agendar.ts";
-import { cancelarHorario, criarBloqueio, criarEncaixe, procurarClientes, registrarFalta } from "../../lib/servidor/painel-agenda.ts";
+import {
+  apagarBloqueio,
+  cancelarHorario,
+  criarBloqueio,
+  criarEncaixe,
+  procurarClientes,
+  registrarFalta,
+} from "../../lib/servidor/painel-agenda.ts";
 import { admin, criarBarbeariaTeste, criarClientes, diaTeste, publico } from "./ajuda.ts";
 
 type Loja = Awaited<ReturnType<typeof criarBarbeariaTeste>>;
@@ -151,7 +159,7 @@ test("encaixar: qualquer minuto, fora da grade, com cliente da busca ou novo", a
     });
 });
 
-test("encaixar: recusa id alheio, argumento errado e nome trocado num número já cadastrado", async () => {
+test("encaixar: recusa id alheio e argumento errado", async () => {
   const antes = await linhas("agendamentos", loja.barbeariaId);
   const bom = { clienteId: ana, barbeiroId: loja.barbeiroIds[0], inicio: `${dia}T09:00`, servicoIds: [loja.servicoIds.corte] };
   const ruins = [
@@ -168,7 +176,6 @@ test("encaixar: recusa id alheio, argumento errado e nome trocado num número j�
     { ...bom, servicoIds: "corte" },
     { ...bom, servicoIds: [outra.servicoIds.corte] },
     { ...bom, servicoIds: [] },
-    { ...bom, clienteId: undefined, novo: { nome: "Outra pessoa", whatsapp: "33911110001" } },
     { ...bom, clienteId: undefined, novo: { nome: "Zé", whatsapp: "12" } },
   ];
   for (const ruim of ruins) {
@@ -176,7 +183,6 @@ test("encaixar: recusa id alheio, argumento errado e nome trocado num número j�
     assert.ok(!r.ok && r.erro === "invalido", JSON.stringify(ruim));
   }
   assert.deepEqual(await linhas("agendamentos", loja.barbeariaId), antes);
-  assert.equal((await db.from("clientes").select("nome").eq("id", ana).single()).data!.nome, "Ana Souza");
 });
 
 test("cancelar e marcar falta: só da própria barbearia; falta só de horário que já passou", async () => {
@@ -199,4 +205,73 @@ test("cancelar e marcar falta: só da própria barbearia; falta só de horário 
 
   assert.deepEqual(await cancelarHorario(dono, loja.barbeariaId, futuro), { ok: true });
   assert.equal(await situacao(futuro), "cancelado");
+});
+
+test("remover bloqueio: só da própria barbearia, com mensagem para id que não existe", async () => {
+  const novo = async (l: Loja) => {
+    const r = await db
+      .from("bloqueios")
+      .insert({ barbearia_id: l.barbeariaId, inicio: "2030-05-06T12:00:00-03:00", fim: "2030-05-06T13:00:00-03:00" })
+      .select("id")
+      .single();
+    assert.equal(r.error, null);
+    return r.data!.id as string;
+  };
+  const meu = await novo(loja);
+  const deFora = await novo(outra);
+  const existe = async (id: string) => (await db.from("bloqueios").select("id").eq("id", id)).data!.length === 1;
+  const recusa = { ok: false, mensagem: "Bloqueio não encontrado." };
+
+  for (const id of [deFora, "abc", "", null, 7, [meu]])
+    assert.deepEqual(await apagarBloqueio(dono, loja.barbeariaId, id), recusa, String(id));
+  // nem dizendo que é da outra barbearia: a RLS não deixa
+  assert.deepEqual(await apagarBloqueio(dono, outra.barbeariaId, deFora), recusa);
+  assert.ok((await existe(deFora)) && (await existe(meu)));
+
+  assert.deepEqual(await apagarBloqueio(dono, loja.barbeariaId, meu), { ok: true });
+  assert.equal(await existe(meu), false);
+  assert.deepEqual(await apagarBloqueio(dono, loja.barbeariaId, meu), recusa);
+});
+
+test("encaixar no minuto atual da demo vale; para o site e o agente, já passou", async () => {
+  const pedido = { barbeariaId: loja.barbeariaId, barbeiroId: loja.barbeiroIds[0], servicoIds: [loja.servicoIds.corte] };
+  /** Repete se o minuto virar no meio do pedido. */
+  async function noMinuto<T>(acao: (agora: string) => Promise<T>): Promise<T> {
+    for (;;) {
+      const agora = agoraDemo(0);
+      const r = await acao(agora);
+      if (agoraDemo(0) === agora) return r;
+    }
+  }
+  for (const origem of ["cliente", "agente"] as const) {
+    const r = await noMinuto((inicio) => agendar(db, { ...pedido, inicio, cliente: { id: ana }, origem, foraDaGrade: true }));
+    assert.equal(!r.ok && r.mensagem, "Esse horário já passou.", origem);
+  }
+  const atrasado = new Date(Date.parse(`${agoraDemo(0)}:00-03:00`) - 60_000).toISOString();
+  const passado = await criarEncaixe(dono, loja.barbeariaId, { ...pedido, clienteId: ana, inicio: doBanco(atrasado) });
+  assert.equal(!passado.ok && passado.mensagem, "Esse horário já passou.");
+
+  let inicio = "";
+  const r = await criarEncaixe(dono, loja.barbeariaId, { ...pedido, clienteId: ana, inicio: (inicio = agoraDemo(0)) });
+  // se o minuto virou entre ler o relógio e gravar, a recusa é legítima
+  if (inicio === agoraDemo(0)) assert.equal(r.ok, true, JSON.stringify(r));
+});
+
+test("encaixar como cliente novo um número já cadastrado usa o cadastro, sem trocar o nome", async () => {
+  const base = { barbeiroId: loja.barbeiroIds[1], servicoIds: [loja.servicoIds.corte] };
+  const cliente = async (id: string) => (await db.from("clientes").select("nome").eq("id", id).single()).data!.nome;
+  const encaixar = async (hora: string, novo: { nome: string; whatsapp: string }) => {
+    const r = await criarEncaixe(dono, loja.barbeariaId, { ...base, novo, inicio: `${dia}T${hora}` });
+    assert.ok(r.ok, JSON.stringify(r));
+    return (await db.from("agendamentos").select("cliente_id").eq("id", r.agendamento.id).single()).data!.cliente_id;
+  };
+  assert.equal(await encaixar("10:00", { nome: "Outra pessoa", whatsapp: "33911110001" }), ana);
+  assert.equal(await encaixar("10:30", { nome: "ana souza", whatsapp: "(33) 9 1111-0001" }), ana);
+  assert.equal(await cliente(ana), "Ana Souza");
+
+  // cadastro sem nome: o nome digitado entra
+  const [semNome] = await criarClientes(db, loja.barbeariaId, ["33966660000"]);
+  assert.equal((await db.from("clientes").update({ nome: "" }).eq("id", semNome)).error, null);
+  assert.equal(await encaixar("11:30", { nome: "Davi", whatsapp: "33966660000" }), semNome);
+  assert.equal(await cliente(semNome), "Davi");
 });

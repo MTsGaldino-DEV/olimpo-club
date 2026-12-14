@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { barbeariaDoDono } from "@/lib/servidor/painel";
 import {
+  apagarBloqueio,
   cancelarHorario,
   criarBloqueio,
   criarEncaixe,
@@ -20,6 +21,11 @@ function reler<T extends { ok: boolean }>(r: T): T {
 export async function bloquear(f: PedidoBloqueio) {
   const { db, barbearia } = await barbeariaDoDono();
   return reler(await criarBloqueio(db, barbearia.id, f));
+}
+
+export async function removerBloqueio(id: string) {
+  const { db, barbearia } = await barbeariaDoDono();
+  return reler(await apagarBloqueio(db, barbearia.id, id));
 }
 
 export async function buscarClientes(q: string) {
