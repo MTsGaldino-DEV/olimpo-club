@@ -1,45 +1,74 @@
-import { Crown } from "lucide-react";
 import type { Metadata } from "next";
-import { entrar } from "./acoes";
+import { linkVendas } from "@/lib/vendas";
+import { ExemploAgenda } from "../ExemploAgenda";
+import { Marca } from "../Marca";
+import { sair } from "./acoes";
+import { Formulario } from "./Formulario";
 
 export const metadata: Metadata = { title: "Entrar · Olimpo Club" };
 
-const CONTAS = ["navalha@demo.olimpo.club", "porto@demo.olimpo.club"];
-const campo = "mt-1 w-full rounded-lg border border-line px-3 py-2";
+const link = "font-semibold underline underline-offset-4";
 
 export default async function Login({ searchParams }: { searchParams: Promise<{ erro?: string }> }) {
   const { erro } = await searchParams;
+  const numero = process.env.WHATSAPP_VENDAS;
+  const esqueci = linkVendas(numero, "Oi! Esqueci a senha da minha conta no Olimpo Club.");
+  const semLoja = linkVendas(numero, "Oi! Minha conta no Olimpo Club ainda não tem barbearia.");
+
   return (
-    <main className="flex min-h-screen items-start justify-center bg-bg px-4 pt-16 text-text [--foco:#4f7cf3]">
-      <div className="w-full max-w-sm rounded-2xl border border-line bg-card p-8">
-        <h1 className="flex items-center justify-center gap-2 font-display text-2xl font-bold">
-          <Crown aria-hidden className="text-brand" />
-          Olimpo Club
-        </h1>
-        <form action={entrar} className="mt-6 space-y-4 text-sm font-medium">
-          <label className="block">
-            E-mail
-            <input name="email" type="email" autoComplete="username" required className={campo} />
-          </label>
-          <label className="block">
-            Senha
-            <input name="senha" type="password" autoComplete="current-password" required className={campo} />
-          </label>
-          {erro && (
-            <p role="alert" className="text-red">
+    <main className="grid min-h-dvh bg-card text-text [--foco:#4f7cf3] lg:grid-cols-2">
+      <aside className="hidden flex-col gap-10 bg-brand p-10 [--foco:var(--color-text)] lg:flex xl:p-14">
+        <Marca />
+        <div className="my-auto w-full max-w-md">
+          <p className="mb-8 font-display text-4xl font-extrabold tracking-tight text-balance">
+            Veja quem senta na cadeira hoje.
+          </p>
+          <ExemploAgenda />
+        </div>
+      </aside>
+
+      <div className="flex flex-col px-5 py-6 lg:justify-center">
+        <div className="lg:hidden">
+          <Marca />
+        </div>
+        <div className="mx-auto mt-12 w-full max-w-sm lg:mt-0">
+          <h1 className="mb-6 font-display text-3xl font-extrabold tracking-tight">Entrar no painel</h1>
+
+          {erro === "1" && (
+            <p role="alert" className="mb-4 font-semibold text-red">
               E-mail ou senha incorretos
             </p>
           )}
-          <button type="submit" className="w-full cursor-pointer rounded-lg bg-brand px-3 py-2 font-semibold">
-            Entrar
-          </button>
-        </form>
-        <p className="mt-6 text-xs text-text">Contas da demonstração:</p>
-        <ul className="text-xs text-text">
-          {CONTAS.map((conta) => (
-            <li key={conta}>{conta}</li>
-          ))}
-        </ul>
+          {erro === "sem-barbearia" && (
+            <div className="mb-6 rounded-xl border border-line bg-bg p-4">
+              <p role="alert" className="font-semibold">
+                Sua conta ainda não tem barbearia. Fale com a gente.
+              </p>
+              <div className="mt-3 flex flex-wrap items-center gap-4 text-sm">
+                <form action={sair}>
+                  <button type="submit" className="cursor-pointer rounded-xl border border-line bg-card px-4 py-2 font-semibold">
+                    Sair
+                  </button>
+                </form>
+                {semLoja && (
+                  <a href={semLoja} className={link}>
+                    Falar com a gente
+                  </a>
+                )}
+              </div>
+            </div>
+          )}
+
+          <Formulario />
+
+          {esqueci && (
+            <p className="mt-5 text-center text-sm">
+              <a href={esqueci} className={link}>
+                Esqueci a senha
+              </a>
+            </p>
+          )}
+        </div>
       </div>
     </main>
   );
