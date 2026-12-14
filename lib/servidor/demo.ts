@@ -3,6 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { DEMO } from "../demo/barbearias.ts";
 import { gerarDemo } from "../demo/gerar.ts";
 import { hojeDemo } from "../relogio.ts";
+import { rodarAutomacoes } from "./automacoes.ts";
 
 /** Escrita que falha estoura sempre: seguir adiante deixaria a barbearia pela metade. */
 function ok<T>(r: { data: T; error: { message: string } | null }, onde: string): T {
@@ -31,4 +32,5 @@ export async function simularProximoDia(db: SupabaseClient, barbeariaId: string)
   // ponytail: lê e grava; dois cliques simultâneos somam um dia só (o botão trava enquanto roda)
   const nova = { deslocamento_dias: loja.deslocamento_dias + 1 };
   ok(await db.from("barbearias").update(nova).eq("id", barbeariaId).select("id").single(), "barbearias");
+  await rodarAutomacoes(db, barbeariaId);
 }

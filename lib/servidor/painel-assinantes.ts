@@ -123,7 +123,7 @@ export async function encerrarAssinatura(db: SupabaseClient, barbearia: Barbeari
 }
 
 /**
- * Sequência de plano vencido desta assinatura. Só `na_sequencia` muda com esses eventos (ver `aoEvento`).
+ * Sequência de plano vencido desta assinatura, ainda na sequência ou já respondida (ver `aoEvento`).
  * A assinatura já está gravada: falha aqui só vai para o log, senão o "tente de novo" somaria outro mês.
  */
 async function avisarCobranca(db: SupabaseClient, barbearia: Barbearia, assinaturaId: string, evento: "pago" | "cancelou_plano") {
@@ -132,7 +132,7 @@ async function avisarCobranca(db: SupabaseClient, barbearia: Barbearia, assinatu
     .update({ estado: aoEvento("na_sequencia", evento), encerrada_em: hojeDemo(barbearia.deslocamentoDias), rascunho: null })
     .eq("barbearia_id", barbearia.id)
     .eq("referencia_id", assinaturaId) // só plano_vencido aponta para assinatura
-    .eq("estado", "na_sequencia");
+    .in("estado", ["na_sequencia", "respondeu"]);
   if (r.error) console.error("avisarCobranca:", r.error.message);
 }
 

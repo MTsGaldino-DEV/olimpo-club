@@ -6,7 +6,7 @@ import { aplicarPlano, cicloInicio } from "../plano.ts";
 import { addMeses, diasEntre, paraBanco } from "../relogio.ts";
 import type { EstadoSeq } from "../sequencia.ts";
 import type { Passo, PassoLembrete, Plano, Servico, TipoAutomacao } from "../tipos.ts";
-import { AUTOMACOES, type DefBarbearia } from "./barbearias.ts";
+import { AUTOMACOES, ORIGEM, type DefBarbearia } from "./barbearias.ts";
 
 export type LinhasDemo = ReturnType<typeof gerarDemo>;
 
@@ -222,7 +222,7 @@ export function gerarDemo(def: DefBarbearia, hoje: string, semente: number) {
       const mimo = "mimo" in passo ? passo.mimo : null;
       const texto = preencher(passo.modelo, {
         nome: c.nome.split(" ")[0],
-        link: `demo.olimpo.club/${def.barbearia.slug}`,
+        link: `${ORIGEM}/${def.barbearia.slug}`,
         validade: ddmm(addDias(envio.em.slice(0, 10), 15)),
         ...(mimo && { mimo }),
         ...envio.campos,

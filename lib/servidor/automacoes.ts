@@ -1,0 +1,450 @@
+// Motor das automações: cria as sequências devidas, para as que não fazem mais sentido e envia (ou deixa
+// para revisar) o passo da vez. As regras são as de sequencia.ts e ritmo.ts; aqui só se lê e grava.
+// Roda com a sessão do dono (RLS) ou com o cliente admin: toda consulta filtra por barbearia.
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { ORIGEM } from "../demo/barbearias.ts";
+import { addDias, brl, DIAS_CURTOS, diaSemana, horariosLivres, PASSO } from "../horarios.ts";
+import { preencher } from "../mensagens.ts";
+import { agoraDemo, diasEntre, doBanco, paraBanco } from "../relogio.ts";
+import { ehSumido, ritmo } from "../ritmo.ts";
+import { aoEvento, devido, lembreteDevido, podeIniciar, type EstadoSeq } from "../sequencia.ts";
+import type { Ocupado, Passo, PassoLembrete, Modo, TipoAutomacao } from "../tipos.ts";
+import { carregarBarbearia, carregarOcupacao, dados, type BarbeariaDados } from "./carregar.ts";
+
+type Barbearia = Pick<BarbeariaDados, "id" | "slug" | "expediente">;
+type Automacao = {
+  id: string;
+  tipo: TipoAutomacao;
+  ligada: boolean;
+  modo: Modo;
+  passos: (Passo | PassoLembrete)[];
+  config: {
+    padraoDias?: number;
+    usarRitmo?: boolean;
+    naoChamarAssinantes?: boolean;
+    pausaDias?: number;
+    horarioEnvio?: string;
+    validadeDias?: number;
+    comoPagar?: string;
+  };
+};
+type Cliente = { id: string; nome: string; nascimento: string | null; lembretes: boolean; nao_chamar: string[] };
+/** `inicio` já em texto local. */
+type Marcacao = { id: string; barbeiro_id: string; cliente_id: string; inicio: string; status: string; servico_ids: string[] };
+type Assinatura = { id: string; cliente_id: string; plano_id: string; vence_em: string; situacao: "ativa" | "cancelada" };
+type Rascunho = { passo: number; texto: string; mimo: string | null; editada: boolean; programadoPara: string | null };
+type Sequencia = {
+  id: string;
+  automacao_id: string;
+  cliente_id: string;
+  referencia_id: string | null;
+  estado: EstadoSeq;
+  passo_feito: number;
+  iniciada_em: string;
+  ultimo_envio: string | null;
+  encerrada_em: string | null;
+  agendamento_id: string | null;
+  rascunho: Rascunho | null;
+};
+
+/** Todas as linhas: o PostgREST corta cada resposta (1000) sem avisar. */
+async function tudo<T>(db: SupabaseClient, tabela: string, colunas: string, barbeariaId: string, filtro: Record<string, string> = {}) {
+  const linhas: T[] = [];
+  for (;;) {
+    const r = dados(
+      await db
+        .from(tabela)
+        .select(colunas)
+        .eq("barbearia_id", barbeariaId)
+        .match(filtro)
+        .order("id")
+        .range(linhas.length, linhas.length + 999),
+    ) as T[] | null;
+    if (!r?.length) return linhas;
+    linhas.push(...r);
+  }
+}
+
+function porChave<T>(linhas: T[], chave: (l: T) => string): Map<string, T[]> {
+  const mapa = new Map<string, T[]>();
+  for (const l of linhas) {
+    const k = chave(l);
+    const lista = mapa.get(k);
+    if (lista) lista.push(l);
+    else mapa.set(k, [l]);
+  }
+  return mapa;
+}
+
+/** O que os textos precisam, numa leitura só. Com `clienteId`, só o que é dele. */
+async function carregarBase(db: SupabaseClient, barbearia: Barbearia, hoje: string, clienteId?: string) {
+  const ler = <T>(tabela: string, colunas: string, filtro?: Record<string, string>) =>
+    tudo<T>(db, tabela, colunas, barbearia.id, filtro);
+  const dele: Record<string, string> = clienteId ? { cliente_id: clienteId } : {};
+  const [clientes, marcacoes, assinaturas, planos, barbeiros, servicos, ocupacao] = await Promise.all([
+    ler<Cliente>("clientes", "id, nome, nascimento, lembretes, nao_chamar", clienteId ? { id: clienteId } : {}),
+    ler<Marcacao>("agendamentos", "id, barbeiro_id, cliente_id, inicio, status, servico_ids", dele),
+    ler<Assinatura>("assinaturas", "id, cliente_id, plano_id, vence_em, situacao", dele),
+    ler<{ id: string; nome: string; preco: number }>("planos", "id, nome, preco"),
+    ler<{ id: string; nome: string; ordem: number; ativo: boolean }>("barbeiros", "id, nome, ordem, ativo"),
+    ler<{ id: string; nome: string }>("servicos", "id, nome"),
+    // ponytail: 14 dias à frente ficam longe das 1000 linhas; agenda cheia além disso deixa o envio para depois
+    carregarOcupacao(db, barbearia.id, hoje, addDias(hoje, 13)),
+  ]);
+  for (const m of marcacoes) m.inicio = doBanco(m.inicio);
+  marcacoes.sort((a, b) => a.inicio.localeCompare(b.inicio));
+  return {
+    clientes,
+    marcacoes,
+    porCliente: porChave(marcacoes, (m) => m.cliente_id),
+    assinaturas,
+    planos: new Map(planos.map((p) => [p.id, p])),
+    barbeiros: barbeiros.sort((a, b) => a.ordem - b.ordem),
+    servicos: new Map(servicos.map((s) => [s.id, s.nome])),
+    ocupacao: ocupacao as Ocupado[],
+  };
+}
+type Base = Awaited<ReturnType<typeof carregarBase>>;
+
+const ddmm = (dia: string) => `${dia.slice(8, 10)}/${dia.slice(5, 7)}`;
+// `brl` arredonda para reais; cobrança com centavos mostra os centavos
+const valor = (v: number) => (Number.isInteger(v) ? brl(v) : v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" }));
+
+/** Dias de visita: atendimento marcado que já começou (cancelado e falta não contam). */
+const visitasDe = (marcacoes: Marcacao[], agora: string) =>
+  marcacoes.filter((m) => m.status === "marcado" && m.inicio < agora);
+
+function camposDoAgendamento(base: Base, m: Marcacao): Record<string, string> {
+  return {
+    barbeiro: base.barbeiros.find((b) => b.id === m.barbeiro_id)!.nome,
+    data: ddmm(m.inicio),
+    hora: m.inicio.slice(11),
+    servicos: m.servico_ids.map((s) => base.servicos.get(s) ?? "Serviço").join(" e "),
+  };
+}
+
+/** Campo sem valor não entra: `preencher` deixa o `{campo}` como está. */
+function montarCampos(base: Base, barbearia: Barbearia, cliente: Cliente, agora: string): Record<string, string> {
+  const hoje = agora.slice(0, 10);
+  const marcacoes = base.porCliente.get(cliente.id) ?? [];
+  const visitas = visitasDe(marcacoes, agora);
+  const ultima = visitas.at(-1);
+  const proximo = marcacoes.find((m) => m.status === "marcado" && m.inicio >= agora);
+
+  // o barbeiro ativo que mais atendeu; no empate, o mais recente
+  const ativos = base.barbeiros.filter((b) => b.ativo);
+  const vezes = new Map<string, number>();
+  let preferido: string | undefined;
+  for (const v of visitas) {
+    if (!ativos.some((b) => b.id === v.barbeiro_id)) continue;
+    const n = (vezes.get(v.barbeiro_id) ?? 0) + 1;
+    vezes.set(v.barbeiro_id, n);
+    if (!preferido || n >= vezes.get(preferido)!) preferido = v.barbeiro_id;
+  }
+  const barbeiro = ativos.find((b) => b.id === (preferido ?? proximo?.barbeiro_id)) ?? ativos[0];
+
+  const livres: string[] = [];
+  for (let n = 0; barbeiro && n < 14 && livres.length < 2; n++) {
+    const dia = addDias(hoje, n);
+    for (const hora of horariosLivres(barbearia.expediente, base.ocupacao, barbeiro.id, dia, PASSO, agora))
+      livres.push(`${DIAS_CURTOS[diaSemana(dia)]} ${hora}`);
+  }
+
+  const assinatura = base.assinaturas.find((a) => a.cliente_id === cliente.id && a.situacao === "ativa");
+  const plano = assinatura && base.planos.get(assinatura.plano_id);
+  return {
+    ...(proximo && camposDoAgendamento(base, proximo)),
+    nome: cliente.nome.split(" ")[0],
+    link: `${ORIGEM}/${barbearia.slug}`,
+    ...(barbeiro && { barbeiro: barbeiro.nome }),
+    ...(ultima && {
+      ultimo_servico: camposDoAgendamento(base, ultima).servicos,
+      dias_sem_vir: String(diasEntre(ultima.inicio.slice(0, 10), hoje)),
+    }),
+    ...(livres[0] && { horario_1: livres[0] }),
+    ...(livres[1] && { horario_2: livres[1] }),
+    ...(plano && { plano: plano.nome, valor: valor(Number(plano.preco)), vencimento: ddmm(assinatura.vence_em) }),
+  };
+}
+
+export async function camposDoCliente(
+  db: SupabaseClient,
+  barbearia: Barbearia,
+  clienteId: string,
+  agora: string,
+): Promise<Record<string, string>> {
+  const base = await carregarBase(db, barbearia, agora.slice(0, 10), clienteId);
+  const [cliente] = base.clientes;
+  if (!cliente) throw new Error("Cliente não encontrado.");
+  return montarCampos(base, barbearia, cliente, agora);
+}
+
+/** Grava o envio na conversa do cliente e avança a sequência. `em` é texto local "YYYY-MM-DDTHH:mm". */
+export async function enviarModelo(
+  db: SupabaseClient,
+  p: {
+    barbeariaId: string;
+    sequenciaId: string;
+    clienteId: string;
+    passo: number;
+    texto: string;
+    mimo: string | null;
+    editada: boolean;
+    em: string;
+  },
+): Promise<void> {
+  const { whatsapp } = dados(
+    await db.from("clientes").select("whatsapp").eq("barbearia_id", p.barbeariaId).eq("id", p.clienteId).single(),
+  )!;
+  // conversa nova fica no estado padrão ("agente"): quem responder é atendido por ele
+  dados(
+    await db
+      .from("conversas")
+      .upsert(
+        { barbearia_id: p.barbeariaId, cliente_id: p.clienteId, whatsapp },
+        { onConflict: "barbearia_id,whatsapp", ignoreDuplicates: true },
+      ),
+  );
+  const conversa = dados(
+    await db.from("conversas").select("id").eq("barbearia_id", p.barbeariaId).eq("whatsapp", whatsapp).single(),
+  )!;
+  const r = await db.from("mensagens").insert({
+    barbearia_id: p.barbeariaId,
+    conversa_id: conversa.id,
+    autor: "automacao",
+    texto: p.texto,
+    em: paraBanco(p.em),
+    sequencia_id: p.sequenciaId,
+    passo: p.passo,
+    editada: p.editada,
+    mimo: p.mimo,
+  });
+  // 23505: esse passo já saiu (um_envio_por_passo); a sequência avança do mesmo jeito
+  if (r.error?.code !== "23505") dados(r);
+  dados(
+    await db
+      .from("sequencias")
+      .update({ passo_feito: p.passo, ultimo_envio: p.em.slice(0, 10), rascunho: null })
+      .eq("barbearia_id", p.barbeariaId)
+      .eq("id", p.sequenciaId)
+      .lt("passo_feito", p.passo),
+  );
+}
+
+/** Ninguém entra de novo se pediu para parar, e nenhuma sequência anterior pode estar segurando. */
+function livre(anteriores: Sequencia[], hoje: string, pausaDias: number, pediuParar: boolean): boolean {
+  return (
+    podeIniciar(null, hoje, pausaDias, pediuParar) &&
+    anteriores.every((s) => podeIniciar({ estado: s.estado, encerradaEm: s.encerrada_em }, hoje, pausaDias, pediuParar))
+  );
+}
+
+export async function rodarAutomacoes(
+  db: SupabaseClient,
+  barbeariaId: string,
+): Promise<{ enviadas: number; paraRevisar: number; encerradas: number }> {
+  const total = { enviadas: 0, paraRevisar: 0, encerradas: 0 };
+  const barbearia = await carregarBarbearia(db, { id: barbeariaId });
+  if (!barbearia) throw new Error("Barbearia não encontrada.");
+  const agora = agoraDemo(barbearia.deslocamentoDias);
+  const hoje = agora.slice(0, 10);
+
+  const automacoes = (
+    await tudo<Automacao>(db, "automacoes", "id, tipo, ligada, modo, passos, config", barbeariaId)
+  ).filter((a) => a.ligada);
+  if (!automacoes.length) return total;
+  // lembreteDevido conta com os passos do mais distante ao mais próximo do horário
+  for (const a of automacoes)
+    if (a.tipo === "lembrete") (a.passos as PassoLembrete[]).sort((x, y) => y.antesHoras - x.antesHoras);
+
+  const [base, sequencias] = await Promise.all([
+    carregarBase(db, barbearia, hoje),
+    tudo<Sequencia>(
+      db,
+      "sequencias",
+      "id, automacao_id, cliente_id, referencia_id, estado, passo_feito, iniciada_em, ultimo_envio, encerrada_em, agendamento_id, rascunho",
+      barbeariaId,
+    ),
+  ]);
+  const clientes = new Map(base.clientes.map((c) => [c.id, c]));
+  const marcacoes = new Map(base.marcacoes.map((m) => [m.id, m]));
+  const assinaturas = new Map(base.assinaturas.map((a) => [a.id, a]));
+  const assinantes = new Set(base.assinaturas.filter((a) => a.situacao === "ativa").map((a) => a.cliente_id));
+
+  // --- sequências novas ---
+  const doCliente = porChave(sequencias, (s) => `${s.automacao_id}|${s.cliente_id}`);
+  const daReferencia = porChave(sequencias, (s) => `${s.automacao_id}|${s.referencia_id}`);
+
+  async function criar(a: Automacao, clienteId: string, referenciaId: string | null) {
+    const r = await db
+      .from("sequencias")
+      .insert({
+        barbearia_id: barbeariaId,
+        automacao_id: a.id,
+        cliente_id: clienteId,
+        referencia_id: referenciaId,
+        iniciada_em: hoje,
+      })
+      .select("*")
+      .single();
+    // 23505: outra execução criou primeiro (uma_sequencia_ativa); ela cuida dessa
+    if (r.error?.code !== "23505") sequencias.push(dados(r) as Sequencia);
+  }
+
+  for (const a of automacoes) {
+    if (!a.passos.length) continue;
+    const parou = (c: Cliente) => c.nao_chamar.includes(a.tipo);
+    const anteriores = (c: Cliente) => doCliente.get(`${a.id}|${c.id}`) ?? [];
+
+    if (a.tipo === "lembrete") {
+      for (const m of base.marcacoes) {
+        const c = clientes.get(m.cliente_id);
+        // sem `c`: cadastrado entre as leituras, fica para a próxima
+        if (!c || m.status !== "marcado" || !c.lembretes || parou(c) || daReferencia.has(`${a.id}|${m.id}`)) continue;
+        if (lembreteDevido(0, m.inicio, agora, a.passos as PassoLembrete[]) !== null) await criar(a, c.id, m.id);
+      }
+    } else if (a.tipo === "plano_vencido") {
+      for (const s of base.assinaturas) {
+        const c = clientes.get(s.cliente_id);
+        if (!c || s.situacao !== "ativa" || s.vence_em > hoje || parou(c)) continue;
+        // uma cobrança por vencimento: sem resposta não recomeça; depois de pago, o próximo vencimento cobra
+        const cobrado = (daReferencia.get(`${a.id}|${s.id}`) ?? []).some(
+          (x) => x.estado === "na_sequencia" || (x.estado !== "pago" && x.iniciada_em >= s.vence_em),
+        );
+        if (!cobrado) await criar(a, c.id, s.id);
+      }
+    } else if (a.tipo === "sumido") {
+      const cfg = { padraoDias: a.config.padraoDias ?? 30, usarRitmo: a.config.usarRitmo ?? true };
+      for (const c of base.clientes) {
+        if ((a.config.naoChamarAssinantes ?? true) && assinantes.has(c.id)) continue;
+        if (!livre(anteriores(c), hoje, a.config.pausaDias ?? 60, parou(c))) continue;
+        const dele = base.porCliente.get(c.id) ?? [];
+        const r = ritmo(visitasDe(dele, agora).map((m) => m.inicio.slice(0, 10)), cfg, hoje);
+        const temFuturo = dele.some((m) => m.status === "marcado" && m.inicio >= agora);
+        if (ehSumido(r, temFuturo, hoje)) await criar(a, c.id, null);
+      }
+    } else {
+      for (const c of base.clientes) {
+        if (c.nascimento?.slice(5) !== hoje.slice(5)) continue;
+        // 300 dias também contados do começo: quem já voltou não recebe outro parabéns no mesmo ano
+        if (anteriores(c).some((s) => diasEntre(s.iniciada_em, hoje) < 300)) continue;
+        if (livre(anteriores(c), hoje, 300, parou(c))) await criar(a, c.id, null);
+      }
+    }
+  }
+
+  // --- o passo da vez ---
+  const gravar = async (s: Sequencia, campos: Partial<Sequencia>) =>
+    dados(
+      await db
+        .from("sequencias")
+        .update(campos)
+        .eq("barbearia_id", barbeariaId)
+        .eq("id", s.id)
+        .eq("estado", s.estado), // quem acabou de agendar já virou "voltou": não sobrescreve
+    );
+  const fechar = async (s: Sequencia, estado: EstadoSeq) => {
+    await gravar(s, { estado, encerrada_em: hoje, rascunho: null });
+    total.encerradas++;
+  };
+
+  const porId = new Map(automacoes.map((a) => [a.id, a]));
+  for (const s of sequencias) {
+    const a = porId.get(s.automacao_id);
+    const cliente = clientes.get(s.cliente_id);
+    if (!a || !cliente || (s.estado !== "na_sequencia" && s.estado !== "respondeu")) continue;
+
+    if (a.tipo === "plano_vencido") {
+      const assinatura = assinaturas.get(s.referencia_id!);
+      const evento =
+        !assinatura || assinatura.situacao === "cancelada" ? "cancelou_plano" : assinatura.vence_em > hoje ? "pago" : null;
+      if (evento) {
+        await fechar(s, aoEvento(s.estado, evento));
+        continue;
+      }
+    }
+
+    if (s.estado === "respondeu") {
+      // sem horário marcado até o fim do prazo: a pausa passa a contar daqui
+      const vencido = diasEntre(s.ultimo_envio ?? s.iniciada_em, hoje) >= barbearia.retornoDias;
+      if (!s.encerrada_em && !s.agendamento_id && vencido) {
+        await gravar(s, { encerrada_em: hoje, rascunho: null });
+        total.encerradas++;
+      }
+      continue;
+    }
+
+    if (cliente.nao_chamar.includes(a.tipo)) {
+      await fechar(s, aoEvento(s.estado, "pediu_parar"));
+      continue;
+    }
+
+    const marcacao = a.tipo === "lembrete" ? marcacoes.get(s.referencia_id!) : undefined;
+    if (a.tipo === "lembrete" && (!marcacao || marcacao.status !== "marcado" || marcacao.inicio <= agora || !cliente.lembretes)) {
+      await fechar(s, "encerrada");
+      continue;
+    }
+
+    const enviar = async (r: Rascunho) => {
+      await enviarModelo(db, {
+        barbeariaId,
+        sequenciaId: s.id,
+        clienteId: s.cliente_id,
+        passo: r.passo,
+        texto: r.texto,
+        mimo: r.mimo,
+        editada: r.editada,
+        em: `${hoje}T${a.config.horarioEnvio ?? "10:00"}`,
+      });
+      total.enviadas++;
+    };
+
+    const rascunho = s.rascunho;
+    if (rascunho?.programadoPara) {
+      if (rascunho.programadoPara <= agora) await enviar(rascunho);
+      continue;
+    }
+
+    let numero: number | null;
+    if (marcacao) {
+      numero = lembreteDevido(s.passo_feito, marcacao.inicio, agora, a.passos as PassoLembrete[]);
+    } else {
+      const acao = devido(
+        { estado: s.estado, passoFeito: s.passo_feito, iniciadaEm: s.iniciada_em, ultimoEnvio: s.ultimo_envio },
+        a.passos as Passo[],
+        hoje,
+        barbearia.retornoDias,
+      );
+      if (acao?.acao === "encerrar") await fechar(s, "sem_resposta");
+      numero = acao?.acao === "enviar" ? acao.passo : null;
+    }
+    if (numero === null || a.modo === "manual") continue;
+    // rascunho desse passo já existe: no automático sai como está (pode ter sido editado), no semi espera o dono
+    if (rascunho?.passo === numero) {
+      if (a.modo === "automatico") await enviar(rascunho);
+      continue;
+    }
+
+    const passo = a.passos[numero - 1];
+    const mimo = "mimo" in passo ? passo.mimo : null;
+    // presente com validade configurada vale desde o começo da sequência; os outros, 15 dias desde o envio
+    const validade = a.config.validadeDias ? addDias(s.iniciada_em, a.config.validadeDias) : addDias(hoje, 15);
+    const texto = preencher(passo.modelo, {
+      ...montarCampos(base, barbearia, cliente, agora),
+      ...(marcacao && camposDoAgendamento(base, marcacao)),
+      ...(mimo && { mimo }),
+      validade: ddmm(validade),
+      ...(a.config.comoPagar && { como_pagar: a.config.comoPagar }),
+    });
+    // agenda do barbeiro lotada: não manda "{horario_1}" para o cliente, tenta no próximo dia
+    if (/\{horario_[12]\}/.test(texto)) continue;
+
+    const novo = { passo: numero, texto, mimo, editada: false, programadoPara: null };
+    if (a.modo === "automatico") await enviar(novo);
+    else {
+      await gravar(s, { rascunho: novo });
+      total.paraRevisar++;
+    }
+  }
+  return total;
+}
