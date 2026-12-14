@@ -1,17 +1,19 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { folgaApos } from "@/lib/horarios";
-import { diaCurto } from "@/lib/rotulos";
+import { diaCurto, mascaraWhatsapp } from "@/lib/rotulos";
 import { somar } from "@/lib/servicos";
 import type { Barbeiro, Expediente, Ocupado, Servico } from "@/lib/tipos";
 import { Topo } from "../Topo";
+import { Cadastro, type DadosCliente, type Marcado } from "./Cadastro";
 import { Calendario } from "./Calendario";
+import { Confirmado } from "./Confirmado";
 import { EscolherBarbeiro } from "./EscolherBarbeiro";
 import { Horarios } from "./Horarios";
 import { Servicos } from "./Servicos";
-import { Titulo } from "./Titulo";
 
 type Passo = "barbeiro" | "dia" | "hora" | "servicos" | "dados";
 
@@ -25,7 +27,7 @@ export function Fluxo({
   agora,
   remarcar,
 }: {
-  barbearia: { slug: string; nome: string; logoSvg: string; expediente: Expediente };
+  barbearia: { slug: string; nome: string; logoSvg: string; expediente: Expediente; local: string };
   barbeiros: Barbeiro[];
   servicos: Servico[];
   ocupacao: Ocupado[];
@@ -43,6 +45,16 @@ export function Fluxo({
     () => remarcar?.servicoIds.filter((id) => servicos.some((s) => s.id === id)) ?? [],
   );
 
+  const [dados, setDados] = useState<DadosCliente>(() => ({
+    whatsapp: mascaraWhatsapp(remarcar?.whatsapp ?? ""),
+    nome: "",
+    nascimento: "",
+    lembretes: true,
+  }));
+  const [marcado, setMarcado] = useState<{ agendamento: Marcado; whatsapp: string } | null>(null);
+  const [recado, setRecado] = useState(""); // horário tomado na hora de confirmar
+  const router = useRouter();
+
   const { expediente, slug } = barbearia;
   const ids = barbeiros.map((b) => b.id).filter((id) => barbeiroId === "qualquer" || id === barbeiroId);
   const nomeBarbeiro = barbeiros.find((b) => b.id === barbeiroId)?.nome ?? "Qualquer um";
@@ -53,33 +65,56 @@ export function Fluxo({
     // a escolha anterior de serviços só fica se couber no horário novo
     if (somar(selecionados, servicos).min > folgaEm(h)) setSelecionados([]);
     setHora(h);
+    setRecado("");
     setPasso("servicos");
   }
 
+  // a ocupação muda sob os pés (refresh depois de um 409): escolha que não cabe mais volta aos horários
+  const semVaga =
+    (passo === "servicos" || passo === "dados") && folgaEm(hora) < Math.max(1, somar(selecionados, servicos).min);
+  const tela: Passo = semVaga ? "hora" : passo;
+
   const voltar: Record<Exclude<Passo, "barbeiro">, Passo> = { dia: "barbeiro", hora: "dia", servicos: "hora", dados: "servicos" };
   const classeVoltar = "mt-4 self-start py-1 text-xs text-mute";
+
+  if (marcado)
+    return (
+      <main className="flex flex-1 flex-col scheme-dark">
+        <div className="flex flex-1 flex-col px-4">
+          <Confirmado
+            barbearia={barbearia}
+            agendamento={marcado.agendamento}
+            // com "qualquer", quem atende é o que o servidor escolheu
+            barbeiro={barbeiros.find((b) => b.id === marcado.agendamento.barbeiroId)?.nome ?? nomeBarbeiro}
+            servicos={selecionados.map((id) => servicos.find((s) => s.id === id)?.nome).join(" + ")}
+            whatsapp={marcado.whatsapp}
+            lembretes={dados.lembretes}
+          />
+        </div>
+      </main>
+    );
 
   return (
     <main className="flex flex-1 flex-col scheme-dark">
       <div className="flex flex-1 flex-col px-4 pt-[18px] pb-6">
         <Topo nome={barbearia.nome} logoSvg={barbearia.logoSvg} />
-        {passo === "barbeiro" ? (
+        {tela === "barbeiro" ? (
           <Link href={`/${slug}`} className={classeVoltar}>
             ← Voltar
           </Link>
         ) : (
-          <button type="button" onClick={() => setPasso(voltar[passo])} className={classeVoltar}>
+          <button type="button" onClick={() => setPasso(voltar[tela])} className={classeVoltar}>
             ← Voltar
           </button>
         )}
 
-        {(passo === "dia" || passo === "hora") && (
+        {(tela === "dia" || tela === "hora") && (
           <div className="mt-2 flex flex-wrap gap-1.5">
             <span className={migalha}>
               <span className="mr-1 text-mute">com</span>
               {nomeBarbeiro}
             </span>
-            {passo === "hora" && (
+            {tela === "hora" && (
               <button type="button" onClick={() => setPasso("dia")} className={migalha} aria-label={`Trocar o dia: ${diaCurto(dia)}`}>
                 {diaCurto(dia)} ✎
               </button>
@@ -87,7 +122,13 @@ export function Fluxo({
           </div>
         )}
 
-        {passo === "barbeiro" && (
+        {tela === "hora" && recado && (
+          <p role="alert" className="mt-3 rounded-xl border border-accent/40 bg-accent/10 px-3 py-2.5 text-xs">
+            {recado}
+          </p>
+        )}
+
+        {tela === "barbeiro" && (
           <EscolherBarbeiro
             barbeiros={barbeiros}
             expediente={expediente}
@@ -100,7 +141,7 @@ export function Fluxo({
             }}
           />
         )}
-        {passo === "dia" && (
+        {tela === "dia" && (
           <Calendario
             expediente={expediente}
             ocupacao={ocupacao}
@@ -110,11 +151,12 @@ export function Fluxo({
             onEscolher={(d) => {
               setDia(d);
               setHora("");
+              setRecado("");
               setPasso("hora");
             }}
           />
         )}
-        {passo === "hora" && (
+        {tela === "hora" && (
           <Horarios
             expediente={expediente}
             ocupacao={ocupacao}
@@ -126,7 +168,7 @@ export function Fluxo({
             onOutroDia={() => setPasso("dia")}
           />
         )}
-        {passo === "servicos" && (
+        {tela === "servicos" && (
           <Servicos
             servicos={servicos}
             selecionados={selecionados}
@@ -138,14 +180,26 @@ export function Fluxo({
             onContinuar={() => setPasso("dados")}
           />
         )}
-        {/* a Tarefa 13 troca este trecho pelo cadastro e a confirmação */}
-        {passo === "dados" && (
-          <>
-            <Titulo>
-              Seus <em className="text-accent not-italic">dados</em>
-            </Titulo>
-            <p className="mt-1.5 text-[12.5px] text-mute">O cadastro e a confirmação ainda não estão disponíveis.</p>
-          </>
+        {tela === "dados" && (
+          <Cadastro
+            slug={slug}
+            servicos={servicos}
+            selecionados={selecionados}
+            dia={dia}
+            hora={hora}
+            barbeiroId={barbeiroId}
+            barbeiro={nomeBarbeiro}
+            hoje={agora.slice(0, 10)}
+            dados={dados}
+            onMudar={setDados}
+            onConfirmado={(agendamento, whatsapp) => setMarcado({ agendamento, whatsapp })}
+            onOcupado={(mensagem) => {
+              setRecado(mensagem);
+              setHora("");
+              setPasso("hora");
+              router.refresh();
+            }}
+          />
         )}
       </div>
     </main>

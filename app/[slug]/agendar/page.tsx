@@ -17,7 +17,13 @@ export default async function Agendar({ params }: { params: Promise<{ slug: stri
   // página pública: vai para o navegador só o que as telas desenham (ocupação sem cliente)
   return (
     <Fluxo
-      barbearia={{ slug: b.slug, nome: b.nome, logoSvg: b.logoSvg, expediente: b.expediente }}
+      barbearia={{
+        slug: b.slug,
+        nome: b.nome,
+        logoSvg: b.logoSvg,
+        expediente: b.expediente,
+        local: [b.endereco, b.cidade].filter(Boolean).join(", "),
+      }}
       barbeiros={barbeiros}
       servicos={servicos}
       ocupacao={ocupacao}

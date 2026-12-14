@@ -44,3 +44,15 @@ export function aplicarPlano(e: {
   const uso = !usaPlano ? null : plano.tipo === "livre" ? "incluso" : `${e.usadosNoCiclo + 1} de ${plano.cortesMes}`;
   return { itens, total: itens.reduce((t, i) => t + i.preco, 0), usaPlano, aviso: null, uso };
 }
+
+/** "Corte incluso (2 de 4 usados). Você paga só a barba." `preco` é o de `aplicarPlano`, sem aviso. */
+export function detalheDoPlano(preco: { itens: Item[] }, plano: Plano, usados: number, servicos: Servico[]): string {
+  const nome = (i: Item) => servicos.find((s) => s.id === i.servicoId)?.nome ?? "";
+  const inclusos = preco.itens.filter((i) => i.incluso).map(nome);
+  if (inclusos.length === 0) return "Não cobre os serviços escolhidos.";
+  // ponytail: artigo pela terminação (a barba, o pezinho); nome de gênero irregular sairia errado
+  const pagar = preco.itens.filter((i) => !i.incluso).map((i) => nome(i).toLowerCase()).map((n) => `${/(a|ção)$/.test(n) ? "a" : "o"} ${n}`);
+  const cota = plano.tipo === "cortes" ? ` (${usados} de ${plano.cortesMes} usados)` : "";
+  const coberto = `${inclusos.join(" e ")} ${inclusos.length > 1 ? "inclusos" : "incluso"}${cota}.`;
+  return `${coberto} ${pagar.length ? `Você paga só ${pagar.join(" e ")}.` : "Nada a pagar."}`;
+}

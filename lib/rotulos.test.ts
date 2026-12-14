@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { diaCurto, duracao, iniciais, quando } from "./rotulos.ts";
+import { diaCurto, duracao, iniciais, mascaraWhatsapp, quando, whatsappCompleto } from "./rotulos.ts";
 
 test("diaCurto: dia da semana e dd/mm", () => {
   assert.equal(diaCurto("2026-12-15"), "ter 15/12");
@@ -22,4 +22,22 @@ test("duracao: minutos, horas cheias e quebradas", () => {
 test("iniciais: até duas, em maiúsculas", () => {
   assert.equal(iniciais("Erivelton"), "E");
   assert.equal(iniciais("joão da silva"), "JD");
+});
+
+test("mascaraWhatsapp: formata enquanto digita", () => {
+  assert.equal(mascaraWhatsapp(""), "");
+  assert.equal(mascaraWhatsapp("33"), "(33");
+  assert.equal(mascaraWhatsapp("339"), "(33) 9");
+  assert.equal(mascaraWhatsapp("(33) 9 981"), "(33) 9 981");
+  assert.equal(mascaraWhatsapp("33998124471"), "(33) 9 9812-4471");
+  assert.equal(mascaraWhatsapp("+55 33 99812-4471"), "(33) 9 9812-4471");
+  assert.equal(mascaraWhatsapp("3332714455"), "(33) 3271-4455");
+  assert.equal(mascaraWhatsapp("339981244719999"), "(33) 9 9812-4471");
+});
+
+test("whatsappCompleto: celular com 11 dígitos, fixo com 10", () => {
+  assert.equal(whatsappCompleto("(33) 9 9812-4471"), "33998124471");
+  assert.equal(whatsappCompleto("(33) 3271-4455"), "3332714455");
+  assert.equal(whatsappCompleto("(33) 9 9812-447"), null); // falta um dígito do celular
+  assert.equal(whatsappCompleto("(33) 9"), null);
 });

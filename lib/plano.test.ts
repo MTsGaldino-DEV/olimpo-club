@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { aplicarPlano, cicloInicio } from "./plano.ts";
+import { aplicarPlano, cicloInicio, detalheDoPlano } from "./plano.ts";
 import { S } from "./teste-dados.ts";
 import type { Plano, Assinatura } from "./tipos.ts";
 
@@ -50,4 +50,14 @@ test("a contagem volta a zero no dia da assinatura", () => {
   assert.equal(cicloInicio("2026-10-20", "2026-12-20"), "2026-12-20");
   assert.equal(cicloInicio("2026-01-31", "2026-03-05"), "2026-02-28");
   assert.equal(cicloInicio("2026-01-31", "2026-03-31"), "2026-03-31");
+});
+
+test("detalheDoPlano: o que o plano cobre e o que se paga", () => {
+  const texto = (selecionados: string[], plano: Plano, usados: number) =>
+    detalheDoPlano(aplicarPlano({ ...base, selecionados, plano, assinatura: ass, usadosNoCiclo: usados }), plano, usados, S);
+  assert.equal(texto(["combo"], mensal, 2), "Corte incluso (2 de 4 usados). Você paga só a barba.");
+  assert.equal(texto(["corte"], mensal, 0), "Corte incluso (0 de 4 usados). Nada a pagar.");
+  assert.equal(texto(["corte", "pezinho", "barba"], livre, 9), "Corte incluso. Você paga só o pezinho e a barba.");
+  assert.equal(texto(["corte", "barba"], { ...livre, servicoIds: ["corte", "barba"] }, 0), "Corte e Barba inclusos. Nada a pagar.");
+  assert.equal(texto(["barba"], mensal, 1), "Não cobre os serviços escolhidos.");
 });
