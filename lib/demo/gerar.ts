@@ -395,7 +395,7 @@ export function gerarDemo(def: DefBarbearia, hoje: string, semente: number) {
   }
 
   // 36–39: novos, com uma visita só
-  for (let i = 36; i < clientes.length; i++) visitar(i, aberto(antes(3 + inteiro(12))));
+  for (let i = 36; i < 40; i++) visitar(i, aberto(antes(3 + inteiro(12))));
 
   // aniversariantes de hoje e dos próximos dias
   [0, 2, 5].forEach((n, k) => (clientes[25 + k].nascimento = `${ANOS[k]}${addDias(hoje, n).slice(4)}`));
@@ -404,18 +404,24 @@ export function gerarDemo(def: DefBarbearia, hoje: string, semente: number) {
   visitar(28, aberto(antes(2)), gosto(28), { status: "faltou" });
   visitar(30, aberto(antes(9)), gosto(30), { status: "faltou" });
 
-  // --- hoje e os próximos 7 dias: 55% a 66% de cada barbeiro, sem repetir cliente no mesmo dia ---
-  // ponytail: ~40 clientes para essa ocupação faz cada um voltar 3 a 4 vezes na semana; mais nomes se incomodar.
-  const fila = clientes.map((_, i) => i).filter((i) => i >= 12 && i !== 18);
+  // --- o grosso do movimento: os clientes da posição 40 em diante ---
+  const volume = clientes.map((_, i) => i).filter((i) => i >= 40);
+  // meses antigos, ralos: uma visita por mês, para o ritmo de cada um não sair de um mês e meio só
+  for (const i of volume) {
+    const ultima = 46 + inteiro(30);
+    for (let n = ultima; n <= 182; n += 30) visitar(i, aberto(antes(n)));
+  }
+
+  /** Completa cada barbeiro até `alvo` do dia (menos o almoço), chamando os clientes da fila em rodízio. */
   let vez = 0;
-  for (let n = 0; n <= 7; n++) {
-    const dia = addDias(hoje, n);
+  function lotar(dia: string, alvo: number, fila: number[]) {
     const expediente = exp[diaSemana(dia)];
-    if (!expediente) continue;
+    if (!expediente) return;
     const capacidade = expediente[1] - expediente[0] - (ALMOCO[1] - ALMOCO[0]);
     for (let b = 0; b < barbeiros.length; b++) {
-      let ocupado = 0;
-      for (let t = 0; t < 40 && ocupado < capacidade * 0.55; t++) {
+      const marcados = ocupados.get(`${b}|${dia}`) ?? [ALMOCO];
+      let ocupado = marcados.reduce((s, [de, ate]) => s + ate - de, 0) - (ALMOCO[1] - ALMOCO[0]);
+      for (let t = 0; t < 40 && ocupado < capacidade * alvo; t++) {
         const i = fila[vez % fila.length];
         const ag = marcar(clientes[i], b, dia, gosto(i));
         if (!ag) continue;
@@ -424,6 +430,13 @@ export function gerarDemo(def: DefBarbearia, hoje: string, semente: number) {
       }
     }
   }
+
+  // Os 45 dias anteriores ficam com 47% a 58%, para os números do mês parecerem com a semana que vem.
+  for (let n = 45; n >= 1; n--) lotar(addDias(hoje, -n), 0.47, volume);
+  // Hoje e os próximos 7 dias: 55% a 66%. A fila é grande o bastante para ninguém passar de 2 horários.
+  const comFuturo = [...volume, ...clientes.map((_, i) => i).filter((i) => i >= 12 && i < 40 && i !== 18)];
+  vez = 0;
+  for (let n = 0; n <= 7; n++) lotar(addDias(hoje, n), 0.55, comFuturo);
 
   // --- preço, na ordem dos atendimentos, com a mesma regra do agendamento ---
   agendamentos.sort((a, b) => a.inicio.localeCompare(b.inicio));

@@ -139,6 +139,42 @@ test("há sequências passadas com mensagens e pelo menos um retorno em 7 dias",
   }
 });
 
+test("nos 45 dias anteriores, cada barbeiro fica com 45 a 65% de ocupação nos dias abertos", () => {
+  for (const { hoje, def, d, onde } of CASOS) {
+    const minutosPor = new Map<string, number>();
+    for (const a of d.agendamentos.filter((x) => x.status !== "cancelado")) {
+      const chave = `${a.barbeiro_id}|${doBanco(a.inicio).slice(0, 10)}`;
+      minutosPor.set(chave, (minutosPor.get(chave) ?? 0) + (Date.parse(a.fim) - Date.parse(a.inicio)) / 60_000);
+    }
+    for (let i = 1; i <= 45; i++) {
+      const dia = addDias(hoje, -i);
+      const exp = def.barbearia.expediente[diaSemana(dia)];
+      if (!exp) continue;
+      for (const b of d.barbeiros) {
+        const fracao = (minutosPor.get(`${b.id}|${dia}`) ?? 0) / (exp[1] - exp[0] - 60);
+        assert.ok(fracao >= 0.45 && fracao <= 0.65, `${onde}: ocupação ${fracao} em ${dia}`);
+      }
+    }
+  }
+});
+
+test("cerca de 150 clientes na Navalha e 100 no Porto", () => {
+  for (const { def, d, onde } of CASOS) {
+    const alvo = def.barbearia.slug === "navalha" ? 150 : 100;
+    assert.ok(Math.abs(d.clientes.length - alvo) <= 10, `${onde}: ${d.clientes.length}`);
+    assert.equal(new Set(d.clientes.map((c) => c.nome)).size, d.clientes.length, onde);
+  }
+});
+
+test("de hoje em diante, cada cliente aparece no máximo 2 vezes", () => {
+  for (const { hoje, d, onde } of CASOS) {
+    const vezes = new Map<string, number>();
+    for (const a of d.agendamentos.filter((x) => x.status !== "cancelado" && doBanco(x.inicio) >= `${hoje}T00:00`))
+      vezes.set(a.cliente_id, (vezes.get(a.cliente_id) ?? 0) + 1);
+    assert.ok(Math.max(...vezes.values()) <= 2, `${onde}: ${Math.max(...vezes.values())}`);
+  }
+});
+
 test("mesma semente, mesma saída; ids não se repetem entre barbearias", () => {
   for (const def of DEMO) assert.deepEqual(gerarDemo(def, "2026-12-14", 1), gerarDemo(def, "2026-12-14", 1));
   const ids = DEMO.flatMap((def) => Object.values(gerarDemo(def, "2026-12-14", 1)).flat().map((l) => l.id));
@@ -146,10 +182,9 @@ test("mesma semente, mesma saída; ids não se repetem entre barbearias", () => 
 });
 
 test("nomes fictícios e WhatsApps no formato 33 9 0000-xxxx", () => {
-  const famosos = /neymar|pel[eé] |ronaldo|messi|ronaldinho|thiago silva|lucas moura|gabriel jesus|anitta|silvio santos|ayrton|lula|bolsonaro|rom[aá]rio/i;
+  const famosos = /neymar|pel[eé] |ronaldo|messi|ronaldinho|thiago silva|lucas moura|gabriel jesus|anitta|silvio santos|ayrton|lula|bolsonaro|rom[aá]rio|paulo guedes|thiago lacerda|pedro sampaio|henrique meireles|eduardo braga|bruno barreto/i;
   for (const { d, onde } of CASOS.slice(0, DEMO.length)) {
-    assert.ok(d.clientes.length >= 35 && d.clientes.length <= 45, onde);
-    assert.equal(new Set(d.clientes.map((c) => c.whatsapp)).size, d.clientes.length);
+    assert.equal(new Set(d.clientes.map((c) => c.whatsapp)).size, d.clientes.length, onde);
     for (const c of d.clientes) {
       assert.doesNotMatch(c.nome, famosos);
       assert.match(c.whatsapp, /^3390000\d{4}$/);

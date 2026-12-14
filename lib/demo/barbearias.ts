@@ -36,6 +36,15 @@ const links = (slug: string) => [
   { rotulo: "Como chegar", url: `https://example.com/mapa/${slug}` },
 ];
 
+/**
+ * `quantos` nomes fictícios, cruzando prenomes e sobrenomes dos 40 nomes base (sem repetir até 160).
+ * Ao mexer na base, conferir a lista gerada: o cruzamento não pode formar nome de gente conhecida.
+ */
+const nomes = (base: string, quantos: number) => {
+  const pares = base.split(",").map((n) => n.split(" "));
+  return Array.from({ length: quantos }, (_, i) => `${pares[i % 40][0]} ${pares[(i + 7 * Math.floor(i / 40)) % 40][1]}`);
+};
+
 export const DEMO: DefBarbearia[] = [
   {
     barbearia: {
@@ -67,13 +76,14 @@ export const DEMO: DefBarbearia[] = [
       { nome: "Mensal 4 cortes", preco: 120, tipo: "cortes", cortes_mes: 4, servicos: ["corte"] },
       { nome: "Clube à vontade", preco: 180, tipo: "livre", cortes_mes: null, servicos: ["corte", "barba"] },
     ],
-    clientes: (
+    clientes: nomes(
       "Adriano Pacheco,Breno Quintela,Caio Sarmento,Danilo Furtado,Elias Brandão,Fábio Seixas,Gilson Arruda,Heitor Valença," +
       "Igor Macedo,Jonas Peixoto,Kauê Bittencourt,Leandro Sampaio,Márcio Toledo,Nícolas Barreto,Otávio Lacerda,Paulo Sena," +
       "Renan Coutinho,Sérgio Melo,Tales Amorim,Ubiratan Pires,Vitor Camargo,Wagner Siqueira,Yuri Damasceno,Alan Frota," +
       "Bruno Teles,César Vilela,Diego Alves,Emerson Prado,Flávio Marinho,Gustavo Pires,Hugo Sales,Ítalo Guedes," +
-      "Jeferson Lobo,Lucas Ferraz,Mateus Galvão,Natan Cordeiro,Pedro Assunção,Rafael Dorneles,Samuel Portela,Thiago Ramos"
-    ).split(","),
+      "Jeferson Lobo,Lucas Ferraz,Mateus Galvão,Natan Cordeiro,Pedro Assunção,Rafael Dorneles,Samuel Portela,Thiago Ramos",
+      150,
+    ),
     numeroInicial: 1,
   },
   {
@@ -102,14 +112,15 @@ export const DEMO: DefBarbearia[] = [
       { chave: "combo", nome: "Corte + Barba", tipo: "Combo", preco: 68, min: 60, itens: ["corte", "barba"] },
     ],
     planos: [],
-    clientes: (
+    clientes: nomes(
       "Abel Nogueira,Benício Rangel,Cauã Figueira,Davi Monteiro,Enzo Carvalhal,Felipe Andrade,Geraldo Couto,Henrique Sodré," +
       "Isaac Meireles,Júlio Paranhos,Kleber Antunes,Luan Borges,Murilo Teixeira,Nilton Freire,Orlando Vidal,Pietro Lemos," +
-      "Ramon Queiroga,Saulo Bastos,Túlio Henriques,Valter Simões,Wesley Fontes,Xavier Morais,André Pimentel,Bernardo Leal," +
+      "Ramon Queiroga,Saulo Bastos,Túlio Henriques,Valter Simões,Wesley Fontes,Xavier Prates,André Pimentel,Bernardo Leal," +
       "Cristiano Rocha,Douglas Maia,Eduardo Reis,Francisco Nunes,Giovani Matos,Hélio Duarte,Ivan Cardoso,Joaquim Serra," +
-      "Luciano Braga,Marcelo Viana,Nathan Coelho,Osmar Ribas,Renato Falcão,Silas Moreira,Tomás Aguiar,Vinícius Parreira"
-    ).split(","),
-    numeroInicial: 101,
+      "Luciano Braga,Marcelo Viana,Nathan Coelho,Osmar Ribas,Renato Falcão,Silas Moreira,Tomás Aguiar,Vinícius Parreira",
+      100,
+    ),
+    numeroInicial: 1001,
   },
 ];
 
