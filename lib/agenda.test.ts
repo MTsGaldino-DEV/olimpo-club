@@ -22,6 +22,11 @@ test("filtro da URL: valores válidos; barbeiro desconhecido é ignorado e a ord
   });
 });
 
+test("filtro da URL: só aceita dia entre 2000 e 2100", () => {
+  for (const dia of ["1000-01-01", "1999-12-31", "2101-01-01", "9999-12-31"]) assert.equal(lerFiltro({ dia }, hoje, ids).dia, hoje, dia);
+  for (const dia of ["2000-01-01", "2100-12-31"]) assert.equal(lerFiltro({ dia }, hoje, ids).dia, dia);
+});
+
 test("URL da agenda: omite o que é padrão e volta igual", () => {
   assert.equal(urlAgenda(padrao, hoje, ids), "/painel?visao=semana");
   const f = lerFiltro({ visao: "dia", dia: "2026-12-20", b: "b,c", origem: "cliente", situacao: "marcado" }, hoje, ids);

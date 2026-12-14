@@ -3,6 +3,7 @@
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { useOptimistic, useTransition } from "react";
 import { diasDoMes, nomeMes, semanaDe, urlAgenda, type Filtro } from "@/lib/agenda";
 import { addMeses } from "@/lib/relogio";
 import type { Barbeiro } from "@/lib/tipos";
@@ -24,6 +25,9 @@ export function Lateral({
   contagem: Record<string, number>;
 }) {
   const router = useRouter();
+  const [, iniciar] = useTransition();
+  // vale o que já foi clicado enquanto a página nova não chega: um clique rápido não desfaz o anterior
+  const [marcados, setMarcados] = useOptimistic(filtro.barbeiros);
   const ids = barbeiros.map((b) => b.id);
   const href = (mudanca: Partial<Filtro>) => urlAgenda({ ...filtro, ...mudanca }, hoje, ids);
   const semana = semanaDe(filtro.dia);
@@ -114,16 +118,22 @@ export function Lateral({
         </p>
         <div className="mt-2 grid gap-2">
           {barbeiros.map((b) => {
-            const marcado = filtro.barbeiros.includes(b.id);
-            // desmarcar o último volta a mostrar todos
-            const url = href({ barbeiros: ids.filter((id) => (id === b.id ? !marcado : filtro.barbeiros.includes(id))) });
+            const marcado = marcados.includes(b.id);
+            const alternar = () => {
+              const novos = ids.filter((id) => (id === b.id ? !marcado : marcados.includes(id)));
+              // desmarcar o último volta a mostrar todos
+              const escolhidos = novos.length ? novos : ids;
+              iniciar(() => {
+                setMarcados(escolhidos);
+                router.replace(href({ barbeiros: escolhidos }), { scroll: false });
+              });
+            };
             return (
               <label key={b.id} className="flex cursor-pointer items-center gap-2 text-xs">
                 <input
-                  key={url}
                   type="checkbox"
-                  defaultChecked={marcado}
-                  onChange={() => router.replace(url, { scroll: false })}
+                  checked={marcado}
+                  onChange={alternar}
                   className="size-4 cursor-pointer"
                   style={{ accentColor: b.cor }}
                 />

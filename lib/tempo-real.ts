@@ -25,9 +25,14 @@ export function assinarMudancas(
   }
   let desfeita = false;
   // o token tem de estar no canal antes do pedido de assinatura: sem ele a RLS não entrega nada
-  db.realtime.setAuth().then(() => {
-    if (!desfeita) canal.subscribe(aoStatus);
-  });
+  db.realtime.setAuth().then(
+    () => {
+      if (!desfeita) canal.subscribe(aoStatus);
+    },
+    (erro) => {
+      if (!desfeita) aoStatus?.("CHANNEL_ERROR", erro);
+    },
+  );
   return () => {
     desfeita = true;
     void db.removeChannel(canal);

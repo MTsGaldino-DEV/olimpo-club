@@ -95,7 +95,7 @@ test("o tempo real entrega ao dono o que muda na barbearia dele, e só dele", { 
   const desfazer = assinarMudancas(
     dono,
     lojas[0].barbeariaId,
-    ["agendamentos"],
+    ["agendamentos", "bloqueios"],
     (m) => chegaram.push(`${m.eventType} ${"id" in m.new ? m.new.id : (m.old as { id?: string }).id}`),
     (status, erro) => (status === "SUBSCRIBED" ? pronto() : erro && falhou(erro)),
   );
@@ -112,6 +112,13 @@ test("o tempo real entrega ao dono o que muda na barbearia dele, e só dele", { 
     await ate(`UPDATE ${id}`);
     assert.equal((await db.from("agendamentos").delete().eq("id", id)).error, null);
     await ate(`DELETE ${id}`);
+    const bloqueio = await db
+      .from("bloqueios")
+      .insert({ barbearia_id: lojas[0].barbeariaId, inicio: "2030-04-01T12:00:00-03:00", fim: "2030-04-01T13:00:00-03:00" })
+      .select("id")
+      .single();
+    assert.equal(bloqueio.error, null);
+    await ate(`INSERT ${bloqueio.data!.id}`);
     // a gravação alheia veio antes das três: se a RLS ou o filtro falhassem, já teria chegado
     assert.ok(!chegaram.some((e) => e.includes(alheio)), chegaram.join(", "));
   } finally {

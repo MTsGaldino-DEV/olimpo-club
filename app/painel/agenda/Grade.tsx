@@ -16,7 +16,7 @@ export type DadosGrade = {
   expediente: Expediente;
   agora: string;
 };
-export type Coluna = { chave: string; dia: string; pistas: Barbeiro[]; cabecalho: ReactNode };
+export type Coluna = { chave: string; dia: string; pistas: Barbeiro[]; cabecalho: ReactNode; estreita?: boolean };
 
 export function Grade({ colunas, agendamentos, bloqueios, expediente, agora }: Omit<DadosGrade, "barbeiros"> & { colunas: Coluna[] }) {
   const marcados = agendamentos.filter((a) => a.status !== "cancelado");
@@ -28,7 +28,7 @@ export function Grade({ colunas, agendamentos, bloqueios, expediente, agora }: O
   return (
     <div
       className="m-3 grid rounded-[14px] border border-line bg-card"
-      style={{ gridTemplateColumns: `52px repeat(${colunas.length}, minmax(0, 1fr))` }}
+      style={{ gridTemplateColumns: ["52px", ...colunas.map((c) => (c.estreita ? "56px" : "minmax(0, 1fr)"))].join(" ") }}
     >
       <div className="sticky top-0 z-10 flex h-[58px] items-end justify-center rounded-tl-[14px] border-b border-line bg-card pb-1.5 text-[10px] text-suave">
         GMT-3

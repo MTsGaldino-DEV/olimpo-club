@@ -200,4 +200,4 @@ grant usage, select on all sequences in schema public to authenticated, service_
 revoke execute on function minha_barbearia() from public, anon;
 grant execute on function minha_barbearia() to authenticated, service_role;
 
-alter publication supabase_realtime add table agendamentos, conversas, mensagens;
+alter publication supabase_realtime add table agendamentos, bloqueios, conversas, mensagens;

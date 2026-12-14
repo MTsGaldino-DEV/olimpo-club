@@ -35,7 +35,7 @@ export default async function Agenda({ searchParams }: { searchParams: Promise<R
 
   return (
     <div className="flex min-h-full items-stretch">
-      <AoVivo barbeariaId={barbearia.id} tabelas={["agendamentos"]} />
+      <AoVivo barbeariaId={barbearia.id} tabelas={["agendamentos", "bloqueios"]} />
       <Lateral filtro={filtro} hoje={hoje} barbeiros={barbeiros} contagem={contagem} />
 
       <section className="min-w-0 flex-1">

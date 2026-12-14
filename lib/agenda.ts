@@ -31,13 +31,17 @@ export type Filtro = {
 const chaveDe = <T extends object>(mapa: T, v: unknown): keyof T | null =>
   typeof v === "string" && Object.hasOwn(mapa, v) ? (v as keyof T) : null;
 
+/** Dia que existe, entre 2000 e 2100: fora disso as contas de data estouram. */
+export const diaDaAgenda = (v: unknown): v is string =>
+  typeof v === "string" && diaValido(v) && v >= "2000-01-01" && v <= "2100-12-31";
+
 /** O que vem da URL: inválido cai no padrão; barbeiro desconhecido é ignorado (nenhum conhecido: todos). */
 export function lerFiltro(p: Record<string, string | string[] | undefined>, hoje: string, ids: string[]): Filtro {
   const pedidos = typeof p.b === "string" ? p.b.split(",") : [];
   const barbeiros = ids.filter((id) => pedidos.includes(id));
   return {
     visao: chaveDe(VISOES, p.visao) ?? "semana",
-    dia: typeof p.dia === "string" && diaValido(p.dia) ? p.dia : hoje,
+    dia: diaDaAgenda(p.dia) ? p.dia : hoje,
     barbeiros: barbeiros.length ? barbeiros : ids,
     origem: chaveDe(ORIGENS, p.origem),
     situacao: chaveDe(SITUACOES, p.situacao),
