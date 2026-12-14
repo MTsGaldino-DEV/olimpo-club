@@ -1,0 +1,158 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { addDias, diaSemana, minutos } from "../horarios.ts";
+import { cicloInicio } from "../plano.ts";
+import { doBanco } from "../relogio.ts";
+import { retornos } from "../resultados.ts";
+import { ehSumido, ritmo } from "../ritmo.ts";
+import { DEMO } from "./barbearias.ts";
+import { gerarDemo, type LinhasDemo } from "./gerar.ts";
+
+// O reinício usa o dia real: as regras valem para qualquer dia da semana e virada de mês ou de ano.
+const DIAS = [0, 1, 2, 3, 4, 5, 6]
+  .map((n) => addDias("2026-12-14", n))
+  .concat("2027-01-31", "2027-03-01", "2028-02-29", "2028-03-31");
+const CASOS = DIAS.flatMap((hoje) => DEMO.map((def) => ({ hoje, def, d: gerarDemo(def, hoje, 1), onde: `${def.barbearia.slug} ${hoje}` })));
+
+/** Dias atendidos, se há horário de hoje em diante e o ritmo de cada cliente. */
+function clientes(d: LinhasDemo, hoje: string) {
+  const cfg = d.automacoes.find((a) => a.tipo === "sumido")!.config as { padraoDias: number; usarRitmo: boolean };
+  return d.clientes.map((c) => {
+    const ags = d.agendamentos.filter((a) => a.cliente_id === c.id && a.status === "marcado");
+    const visitas = ags.map((a) => doBanco(a.inicio).slice(0, 10)).filter((dia) => dia < hoje);
+    const futuro = ags.some((a) => doBanco(a.inicio).slice(0, 10) >= hoje);
+    return { ...c, visitas: [...new Set(visitas)], futuro, r: ritmo(visitas, cfg, hoje) };
+  });
+}
+
+test("nenhum par de agendamentos do mesmo barbeiro se sobrepõe", () => {
+  for (const { d, onde } of CASOS) {
+    const ags = d.agendamentos
+      .filter((a) => a.status !== "cancelado")
+      .map((a) => ({ b: a.barbeiro_id, de: Date.parse(a.inicio), ate: Date.parse(a.fim) }))
+      .sort((x, y) => x.b.localeCompare(y.b) || x.de - y.de);
+    ags.forEach((a, i) => assert.ok(i === 0 || ags[i - 1].b !== a.b || ags[i - 1].ate <= a.de, onde));
+  }
+});
+
+test("horários de hoje em diante caem no expediente, fora do almoço, com 50 a 70% de ocupação", () => {
+  for (const { hoje, def, d, onde } of CASOS) {
+    for (const a of d.agendamentos.filter((x) => doBanco(x.inicio) >= `${hoje}T00:00`)) {
+      const inicio = doBanco(a.inicio);
+      const de = minutos(inicio.slice(11));
+      const ate = de + (Date.parse(a.fim) - Date.parse(a.inicio)) / 60_000;
+      const exp = def.barbearia.expediente[diaSemana(inicio.slice(0, 10))];
+      assert.ok(exp && de >= exp[0] && ate <= exp[1], `${onde}: fora do expediente ${inicio}`);
+      assert.ok(ate <= 720 || de >= 780, `${onde}: no almoço ${inicio}`);
+    }
+    for (let i = 0; i < 7; i++) {
+      const dia = addDias(hoje, i);
+      const exp = def.barbearia.expediente[diaSemana(dia)];
+      if (!exp) continue;
+      assert.ok(d.bloqueios.some((b) => b.barbeiro_id === null && doBanco(b.inicio) === `${dia}T12:00` && doBanco(b.fim) === `${dia}T13:00`), `${onde}: sem almoço em ${dia}`);
+      for (const b of d.barbeiros) {
+        const ocupado = d.agendamentos
+          .filter((a) => a.barbeiro_id === b.id && a.status !== "cancelado" && doBanco(a.inicio).startsWith(dia))
+          .reduce((s, a) => s + (Date.parse(a.fim) - Date.parse(a.inicio)) / 60_000, 0);
+        const fracao = ocupado / (exp[1] - exp[0] - 60);
+        assert.ok(fracao >= 0.5 && fracao <= 0.7, `${onde}: ocupação ${fracao} em ${dia}`);
+      }
+    }
+  }
+});
+
+test("há clientes sumidos hoje e pelo menos um que vira sumido amanhã", () => {
+  for (const { hoje, d, onde } of CASOS) {
+    const c = clientes(d, hoje);
+    assert.ok(c.filter((x) => ehSumido(x.r, x.futuro, hoje)).length >= 3, onde);
+    assert.ok(c.some((x) => !x.futuro && x.r.viraSumidoEm === addDias(hoje, 1)), onde);
+  }
+});
+
+test("há ritmos curtos, longos e clientes com menos de 3 visitas", () => {
+  for (const { hoje, d, onde } of CASOS) {
+    const c = clientes(d, hoje);
+    const proprio = (de: number, ate: number) => c.some((x) => !x.r.usaPadrao && x.r.intervalo! >= de && x.r.intervalo! <= ate);
+    assert.ok(proprio(14, 21), onde);
+    assert.ok(proprio(28, 35), onde);
+    assert.ok(c.some((x) => x.visitas.length < 3), onde);
+  }
+});
+
+test("há aniversariantes hoje e nos próximos 7 dias", () => {
+  for (const { hoje, d, onde } of CASOS) {
+    const em = (k: number) => d.clientes.filter((c) => c.nascimento?.slice(5) === addDias(hoje, k).slice(5)).length;
+    assert.ok(em(0) >= 1, onde);
+    assert.ok([1, 2, 3, 4, 5, 6, 7].reduce((s, k) => s + em(k), 0) >= 2, onde);
+  }
+});
+
+test("Navalha: assinaturas em dia, uma vencida e uma com os cortes do ciclo esgotados", () => {
+  for (const { hoje, def, d, onde } of CASOS.filter((c) => c.def.barbearia.slug === "navalha")) {
+    const ativas = d.assinaturas.filter((a) => a.situacao === "ativa");
+    assert.ok(ativas.filter((a) => a.vence_em >= hoje).length >= 4, onde);
+    assert.ok(ativas.some((a) => a.vence_em < hoje), onde);
+    assert.equal(def.planos.length, 2);
+    const esgotada = ativas.some((a) => {
+      const plano = d.planos.find((p) => p.id === a.plano_id)!;
+      const ciclo = cicloInicio(a.inicio, hoje);
+      const usos = d.agendamentos.filter(
+        (g) => g.cliente_id === a.cliente_id && g.usou_plano && g.status !== "cancelado" && cicloInicio(a.inicio, doBanco(g.inicio).slice(0, 10)) === ciclo && doBanco(g.inicio).slice(0, 10) >= a.inicio,
+      ).length;
+      return a.vence_em >= hoje && plano.tipo === "cortes" && usos >= plano.cortes_mes!;
+    });
+    assert.ok(esgotada, onde);
+  }
+});
+
+test("Porto: nenhum plano nem assinatura", () => {
+  for (const { d } of CASOS.filter((c) => c.def.barbearia.slug === "porto")) {
+    assert.equal(d.planos.length, 0);
+    assert.equal(d.assinaturas.length, 0);
+  }
+});
+
+test("há sequências passadas com mensagens e pelo menos um retorno em 7 dias", () => {
+  for (const { hoje, d, onde } of CASOS) {
+    const sumido = d.automacoes.find((a) => a.tipo === "sumido")!.id;
+    for (const estado of ["voltou", "sem_resposta", "respondeu"])
+      assert.ok(d.sequencias.some((s) => s.automacao_id === sumido && s.estado === estado), `${onde}: ${estado}`);
+    for (const s of d.sequencias) {
+      assert.ok(d.mensagens.some((m) => m.sequencia_id === s.id), onde);
+      assert.ok(s.iniciada_em < hoje, onde);
+    }
+    const envios = d.sequencias
+      .filter((s) => s.automacao_id === sumido)
+      .flatMap((s) =>
+        d.mensagens
+          .filter((m) => m.sequencia_id === s.id)
+          .map((m) => ({ sequenciaId: s.id, clienteId: s.cliente_id, passo: m.passo!, em: doBanco(m.em), editada: m.editada, comMimo: m.mimo !== null })),
+      );
+    const ags = d.agendamentos.map((a) => ({ id: a.id, clienteId: a.cliente_id, criadoEm: doBanco(a.criado_em), inicio: doBanco(a.inicio), total: a.total, status: a.status }));
+    assert.ok(retornos(envios, ags, 7).length >= 1, onde);
+    // nada no futuro e nenhum campo de modelo sem preencher
+    for (const m of d.mensagens) {
+      assert.ok(doBanco(m.em).slice(0, 10) <= hoje, onde);
+      assert.doesNotMatch(m.texto, /\{\w+\}/, onde);
+    }
+    for (const a of d.agendamentos) assert.ok(doBanco(a.criado_em).slice(0, 10) < hoje, onde);
+  }
+});
+
+test("mesma semente, mesma saída; ids não se repetem entre barbearias", () => {
+  for (const def of DEMO) assert.deepEqual(gerarDemo(def, "2026-12-14", 1), gerarDemo(def, "2026-12-14", 1));
+  const ids = DEMO.flatMap((def) => Object.values(gerarDemo(def, "2026-12-14", 1)).flat().map((l) => l.id));
+  assert.equal(new Set(ids).size, ids.length);
+});
+
+test("nomes fictícios e WhatsApps no formato 33 9 0000-xxxx", () => {
+  const famosos = /neymar|pel[eé] |ronaldo|messi|ronaldinho|thiago silva|lucas moura|gabriel jesus|anitta|silvio santos|ayrton|lula|bolsonaro|rom[aá]rio/i;
+  for (const { d, onde } of CASOS.slice(0, DEMO.length)) {
+    assert.ok(d.clientes.length >= 35 && d.clientes.length <= 45, onde);
+    assert.equal(new Set(d.clientes.map((c) => c.whatsapp)).size, d.clientes.length);
+    for (const c of d.clientes) {
+      assert.doesNotMatch(c.nome, famosos);
+      assert.match(c.whatsapp, /^3390000\d{4}$/);
+    }
+  }
+});
