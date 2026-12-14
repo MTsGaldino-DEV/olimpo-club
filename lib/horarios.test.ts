@@ -18,9 +18,18 @@ const ag = (barbeiroId: string, inicio: string, min = 30): Ocupado => ({ barbeir
 const ontem = "2026-12-13T10:00";
 
 test("datas", () => {
-  assert.equal(diaSemana("2026-12-13"), 0);
-  assert.equal(addDias("2026-12-31", 1), "2027-01-01");
-  assert.equal(addDias("2026-03-01", -1), "2026-02-28");
+  const tzOriginal = process.env.TZ;
+  try {
+    for (const tz of ["UTC", "Asia/Tokyo", "America/Sao_Paulo"]) {
+      process.env.TZ = tz;
+      assert.equal(diaSemana("2026-12-13"), 0, tz);
+      assert.equal(addDias("2026-12-31", 1), "2027-01-01", tz);
+      assert.equal(addDias("2026-03-01", -1), "2026-02-28", tz);
+    }
+  } finally {
+    if (tzOriginal === undefined) delete process.env.TZ;
+    else process.env.TZ = tzOriginal;
+  }
 });
 
 test("domingo fechado", () => assert.deepEqual(horariosLivres(exp, [], "a", "2026-12-13", 30, "2026-12-12T00:00"), []));

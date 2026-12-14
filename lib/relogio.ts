@@ -21,7 +21,7 @@ export const hojeDemo = (deslocamentoDias: number, real: Date = new Date()) =>
   agoraDemo(deslocamentoDias, real).slice(0, 10);
 
 /** "YYYY-MM-DDTHH:mm" local -> timestamptz com fuso fixo. */
-export const paraBanco = (local: string) => `${local}:00${FUSO}`;
+export const paraBanco = (texto: string) => `${texto}:00${FUSO}`;
 
 /** timestamptz (qualquer fuso) -> "YYYY-MM-DDTHH:mm" local. */
 export const doBanco = (iso: string) => local(new Date(iso));
