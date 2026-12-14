@@ -39,9 +39,14 @@ test("corpo ou campo de tipo errado é recusado", () => {
     { whatsapp: undefined },
     { nome: 1 },
     { nome: "Lu\u0000cas" }, // o banco não aceita: seria erro 500
+    { nome: "Lu\ud800cas" }, // metade de um par: também vira erro 500
     { nascimento: null },
     { lembretes: "sim" },
     { lembretes: undefined },
   ];
   for (const e of errados) assert.equal(lerPedido({ ...corpo, ...e }), null, JSON.stringify(e));
+});
+
+test("emoji no nome passa", () => {
+  assert.ok(lerPedido({ ...corpo, nome: "Lucas 💈" }));
 });

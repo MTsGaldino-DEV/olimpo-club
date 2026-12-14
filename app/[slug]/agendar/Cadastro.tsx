@@ -32,6 +32,10 @@ export function Cadastro({
   hoje,
   dados,
   onMudar,
+  enviando,
+  onEnviando,
+  recado,
+  onRecado,
   onConfirmado,
   onOcupado,
 }: {
@@ -45,15 +49,19 @@ export function Cadastro({
   hoje: string;
   dados: DadosCliente;
   onMudar: (d: DadosCliente) => void;
-  onConfirmado: (agendamento: Marcado, whatsapp: string) => void;
+  enviando: boolean;
+  onEnviando: (enviando: boolean) => void;
+  /** Recusa do servidor. Fica no Fluxo porque o refresh pode levar a outro passo. */
+  recado: string;
+  onRecado: (mensagem: string) => void;
+  /** `servicos`: nomes do que foi enviado, "Corte + Barba" */
+  onConfirmado: (agendamento: Marcado, whatsapp: string, servicos: string) => void;
   onOcupado: (mensagem: string) => void;
 }) {
   const router = useRouter();
   const numero = whatsappCompleto(dados.whatsapp);
   const [resposta, setResposta] = useState<{ numero: string; consulta: Consulta | null } | null>(null);
   const [tentativa, setTentativa] = useState(0);
-  const [enviando, setEnviando] = useState(false);
-  const [erro, setErro] = useState("");
 
   useEffect(() => {
     if (!numero) return;
@@ -84,19 +92,20 @@ export function Cadastro({
     (novo || !numero) && dados.nome.trim().length < 2 && "nome",
     nascimentoRuim && "data de nascimento válida",
   ].filter((f) => f !== false);
+  const nomes = selecionados.map((id) => servicos.find((s) => s.id === id)?.nome).join(" + ");
   const botao = enviando
     ? "Confirmando…"
     : falta.length > 0
       ? `Falta ${lista.format(falta)}`
       : falhou
-        ? "Confirmar"
+        ? "Telefone não conferido"
         : consulta
           ? `Confirmar · ${brl(preco.total)}`
           : "Conferindo o telefone…";
 
   async function confirmar() {
-    setEnviando(true);
-    setErro("");
+    onEnviando(true);
+    onRecado("");
     const r = await fetch(`/api/${slug}/agendamentos`, {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -111,10 +120,10 @@ export function Cadastro({
       }),
     }).catch(() => null);
     const corpo = await r?.json().catch(() => null);
-    if (r?.status === 201) return onConfirmado(corpo.agendamento, numero!);
+    if (r?.status === 201) return onConfirmado(corpo.agendamento, numero!, nomes);
+    onEnviando(false);
     if (r?.status === 409) return onOcupado(corpo.mensagem);
-    setEnviando(false);
-    setErro(corpo?.mensagem ?? "Não deu para confirmar. Tente de novo.");
+    onRecado(corpo?.mensagem ?? "Não deu para confirmar. Tente de novo.");
     if (r?.status === 400) router.refresh(); // horário que passou, serviço desativado: atualiza a tela
   }
 
@@ -130,7 +139,7 @@ export function Cadastro({
           <span className="inline-block first-letter:uppercase">{diaCurto(dia)}</span> às {hora} · {barbeiro}
         </p>
         <p className="flex justify-between gap-3">
-          <span>{selecionados.map((id) => servicos.find((s) => s.id === id)?.nome).join(" + ")}</span>
+          <span>{nomes}</span>
           <span className="shrink-0">{brl(cheio)}</span>
         </p>
       </div>
@@ -151,7 +160,7 @@ export function Cadastro({
             placeholder="(33) 9 0000-0000"
             value={dados.whatsapp}
             onChange={(e) => {
-              setErro("");
+              onRecado("");
               onMudar({ ...dados, whatsapp: mascaraWhatsapp(e.target.value) });
             }}
             className={`${campo} ${consulta ? "border-ok!" : ""}`}
@@ -226,9 +235,9 @@ export function Cadastro({
           Quero lembretes no WhatsApp
         </label>
 
-        {erro && (
+        {recado && (
           <p role="alert" className="mt-3 text-xs text-accent">
-            {erro}
+            {recado}
           </p>
         )}
         <button

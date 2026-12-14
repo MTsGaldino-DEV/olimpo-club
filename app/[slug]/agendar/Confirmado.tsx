@@ -22,7 +22,7 @@ export function Confirmado({
   lembretes: boolean;
 }) {
   const { id, inicio, min, total, aviso, uso } = agendamento;
-  const plano = aviso ?? (uso === "incluso" ? "Incluso no seu plano." : uso && `Plano: ${uso} usados neste mês.`);
+  const plano = aviso ?? (uso === "incluso" ? "Incluso no seu plano." : uso && `Plano: ${uso} usados neste ciclo.`);
 
   function salvarNaAgenda() {
     const texto = ics({ id, inicio, min, titulo: `${servicos} · ${barbearia.nome}`, local: barbearia.local });

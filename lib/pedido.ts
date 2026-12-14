@@ -11,7 +11,7 @@ export function lerPedido(corpo: unknown): Omit<PedidoAgendamento, "barbeariaId"
   const { barbeiroId, inicio, servicoIds, whatsapp, nome, nascimento, lembretes } = corpo as Record<string, unknown>;
   if (!texto(barbeiroId) || !texto(inicio) || !texto(whatsapp) || typeof lembretes !== "boolean") return null;
   if (!Array.isArray(servicoIds) || !servicoIds.every(texto)) return null;
-  // caractere de controle (\0) o banco não aceita
-  if (!opcional(nome) || !opcional(nascimento) || /\p{Cc}/u.test(nome ?? "")) return null;
+  // caractere de controle (\0) e metade de par substituto o banco não aceita
+  if (!opcional(nome) || !opcional(nascimento) || /[\p{Cc}\p{Cs}]/u.test(nome ?? "")) return null;
   return { barbeiroId, inicio, servicoIds, cliente: { whatsapp, nome, nascimento, lembretes } };
 }

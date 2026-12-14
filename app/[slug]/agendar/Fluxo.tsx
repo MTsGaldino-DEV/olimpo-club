@@ -44,6 +44,7 @@ export function Fluxo({
   const [selecionados, setSelecionados] = useState<string[]>(
     () => remarcar?.servicoIds.filter((id) => servicos.some((s) => s.id === id)) ?? [],
   );
+  const [enviando, setEnviando] = useState(false);
 
   const [dados, setDados] = useState<DadosCliente>(() => ({
     whatsapp: mascaraWhatsapp(remarcar?.whatsapp ?? ""),
@@ -51,8 +52,8 @@ export function Fluxo({
     nascimento: "",
     lembretes: true,
   }));
-  const [marcado, setMarcado] = useState<{ agendamento: Marcado; whatsapp: string } | null>(null);
-  const [recado, setRecado] = useState(""); // horário tomado na hora de confirmar
+  const [marcado, setMarcado] = useState<{ agendamento: Marcado; whatsapp: string; servicos: string } | null>(null);
+  const [recado, setRecado] = useState(""); // recusa do servidor na hora de confirmar
   const router = useRouter();
 
   const { expediente, slug } = barbearia;
@@ -67,6 +68,13 @@ export function Fluxo({
     setHora(h);
     setRecado("");
     setPasso("servicos");
+  }
+
+  // o refresh trouxe o catálogo sem um serviço escolhido: tira da escolha e volta para a lista
+  const existentes = selecionados.filter((id) => servicos.some((s) => s.id === id));
+  if (existentes.length < selecionados.length) {
+    setSelecionados(existentes);
+    if (passo === "dados") setPasso("servicos");
   }
 
   // a ocupação muda sob os pés (refresh depois de um 409): escolha que não cabe mais volta aos horários
@@ -86,7 +94,7 @@ export function Fluxo({
             agendamento={marcado.agendamento}
             // com "qualquer", quem atende é o que o servidor escolheu
             barbeiro={barbeiros.find((b) => b.id === marcado.agendamento.barbeiroId)?.nome ?? nomeBarbeiro}
-            servicos={selecionados.map((id) => servicos.find((s) => s.id === id)?.nome).join(" + ")}
+            servicos={marcado.servicos}
             whatsapp={marcado.whatsapp}
             lembretes={dados.lembretes}
           />
@@ -103,7 +111,15 @@ export function Fluxo({
             ← Voltar
           </Link>
         ) : (
-          <button type="button" onClick={() => setPasso(voltar[tela])} className={classeVoltar}>
+          <button
+            type="button"
+            disabled={enviando}
+            onClick={() => {
+              setRecado("");
+              setPasso(voltar[tela]);
+            }}
+            className={`${classeVoltar} disabled:opacity-35`}
+          >
             ← Voltar
           </button>
         )}
@@ -122,7 +138,8 @@ export function Fluxo({
           </div>
         )}
 
-        {tela === "hora" && recado && (
+        {/* no passo "dados" o recado fica junto do botão */}
+        {tela !== "dados" && recado && (
           <p role="alert" className="mt-3 rounded-xl border border-accent/40 bg-accent/10 px-3 py-2.5 text-xs">
             {recado}
           </p>
@@ -177,7 +194,10 @@ export function Fluxo({
             hora={hora}
             barbeiro={nomeBarbeiro}
             folga={folgaEm(hora)}
-            onContinuar={() => setPasso("dados")}
+            onContinuar={() => {
+              setRecado("");
+              setPasso("dados");
+            }}
           />
         )}
         {tela === "dados" && (
@@ -192,7 +212,11 @@ export function Fluxo({
             hoje={agora.slice(0, 10)}
             dados={dados}
             onMudar={setDados}
-            onConfirmado={(agendamento, whatsapp) => setMarcado({ agendamento, whatsapp })}
+            enviando={enviando}
+            onEnviando={setEnviando}
+            recado={recado}
+            onRecado={setRecado}
+            onConfirmado={(agendamento, whatsapp, servicos) => setMarcado({ agendamento, whatsapp, servicos })}
             onOcupado={(mensagem) => {
               setRecado(mensagem);
               setHora("");
