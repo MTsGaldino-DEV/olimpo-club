@@ -323,7 +323,7 @@ export type LinhaCliente = {
   resposta: { texto: string; conversaId: string } | null;
 };
 
-const cfgRitmo = (sumido: Automacao | undefined) => ({
+export const cfgRitmo = (sumido: Automacao | undefined) => ({
   padraoDias: sumido?.config.padraoDias ?? 30,
   usarRitmo: sumido?.config.usarRitmo ?? true,
 });
@@ -454,6 +454,41 @@ async function respostas(db: SupabaseClient, barbeariaId: string, clienteIds: st
   return new Map(linhas.map((c) => [c.cliente_id, { conversaId: c.id, texto: c.mensagens[0]?.texto ?? null }]));
 }
 
+type Marcacao = {
+  id: string;
+  barbeiro_id: string;
+  inicio: string;
+  total: number;
+  servico_ids: string[];
+  status: "marcado" | "cancelado" | "faltou";
+  usou_plano: boolean;
+};
+
+/** Todos os horários do cliente (`inicio` já local, em ordem de data) e os nomes para mostrá-los. */
+export async function historicoDoCliente(db: SupabaseClient, barbeariaId: string, clienteId: string) {
+  const nomes = (tabela: string, colunas: string) => db.from(tabela).select(colunas).eq("barbearia_id", barbeariaId);
+  const [marcacoes, barbeiros, servicos] = await Promise.all([
+    todas<Marcacao>(() =>
+      db
+        .from("agendamentos")
+        .select("id, barbeiro_id, inicio, total, servico_ids, status, usou_plano")
+        .eq("barbearia_id", barbeariaId)
+        .eq("cliente_id", clienteId)
+        .order("id"),
+    ),
+    nomes("barbeiros", "id, nome, ativo"),
+    nomes("servicos", "id, nome"),
+  ]);
+  for (const m of marcacoes) m.inicio = doBanco(m.inicio);
+  marcacoes.sort((x, y) => x.inicio.localeCompare(y.inicio));
+  const servico = new Map(((dados(servicos) ?? []) as unknown as { id: string; nome: string }[]).map((s) => [s.id, s.nome]));
+  return {
+    marcacoes,
+    barbeiros: (dados(barbeiros) ?? []) as unknown as { id: string; nome: string; ativo: boolean }[],
+    nomesDosServicos: (ids: string[]) => ids.map((i) => servico.get(i) ?? "Serviço").join(" e "),
+  };
+}
+
 export type Ficha = {
   clienteId: string;
   nome: string;
@@ -503,21 +538,9 @@ export async function carregarLateral(
   if (!cliente) return null;
   const agora = agoraDemo(barbearia.deslocamentoDias);
   const hoje = agora.slice(0, 10);
-  const nomes = (tabela: string, colunas: string) => db.from(tabela).select(colunas).eq("barbearia_id", barbearia.id);
 
-  type Marcacao = { id: string; barbeiro_id: string; inicio: string; total: number; servico_ids: string[] };
-  const [marcacoes, barbeiros, servicos, seqs, conversas, automacoes] = await Promise.all([
-    todas<Marcacao>(() =>
-      db
-        .from("agendamentos")
-        .select("id, barbeiro_id, inicio, total, servico_ids")
-        .eq("barbearia_id", barbearia.id)
-        .eq("cliente_id", cliente.id)
-        .eq("status", "marcado")
-        .order("id"),
-    ),
-    nomes("barbeiros", "id, nome, ativo"),
-    nomes("servicos", "id, nome"),
+  const [historico, seqs, conversas, automacoes] = await Promise.all([
+    historicoDoCliente(db, barbearia.id, cliente.id),
     db
       .from("sequencias")
       .select(COLUNAS)
@@ -530,12 +553,10 @@ export async function carregarLateral(
     respostas(db, barbearia.id, [cliente.id]),
     carregarAutomacoes(db, barbearia.id),
   ]);
-  for (const m of marcacoes) m.inicio = doBanco(m.inicio);
-  marcacoes.sort((x, y) => x.inicio.localeCompare(y.inicio));
+  const marcacoes = historico.marcacoes.filter((m) => m.status === "marcado");
   const visitas = marcacoes.filter((m) => m.inicio < agora);
   const ultima = visitas.at(-1);
-  const todos = (dados(barbeiros) ?? []) as unknown as { id: string; nome: string; ativo: boolean }[];
-  const servico = new Map(((dados(servicos) ?? []) as unknown as { id: string; nome: string }[]).map((s) => [s.id, s.nome]));
+  const todos = historico.barbeiros;
   const costume = barbeiroDeCostume(visitas, todos.filter((b) => b.ativo));
 
   const daCliente = (dados(seqs) ?? []) as unknown as Seq[];
@@ -571,7 +592,7 @@ export async function carregarLateral(
     whatsapp: cliente.whatsapp,
     desde: primeira && primeira < criado ? primeira : criado,
     ultimoCorte: ultima
-      ? { dia: ultima.inicio.slice(0, 10), servicos: ultima.servico_ids.map((i) => servico.get(i) ?? "Serviço").join(" e ") }
+      ? { dia: ultima.inicio.slice(0, 10), servicos: historico.nomesDosServicos(ultima.servico_ids) }
       : null,
     ritmo: textoRitmo(
       ritmo(visitas.map((m) => m.inicio.slice(0, 10)), cfgRitmo(automacoes.find((x) => x.tipo === "sumido")), hoje),

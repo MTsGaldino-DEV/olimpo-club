@@ -6,6 +6,7 @@ import {
   Crown,
   LogOut,
   MessageCircle,
+  Repeat,
   Settings,
   Smartphone,
   Users,
@@ -17,7 +18,8 @@ import { sair } from "@/app/login/acoes";
 
 const ITENS: [href: string, rotulo: string, Icone: LucideIcon][] = [
   ["/painel", "Agenda", CalendarDays],
-  ["/painel/clientes", "Clientes", Users],
+  ["/painel/cadastro", "Clientes", Users],
+  ["/painel/clientes", "Retorno", Repeat],
   ["/painel/conversas", "Conversas", MessageCircle],
   ["/painel/simulador", "Simulador", Smartphone],
   ["/painel/assinantes", "Assinantes", Crown],

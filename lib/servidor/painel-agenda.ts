@@ -50,19 +50,27 @@ export async function criarBloqueio(db: SupabaseClient, barbeariaId: string, ped
   return { ok: true };
 }
 
-/** Até 8, pelo nome ou, se só vierem números e pontuação de telefone, pelo WhatsApp. */
-export async function procurarClientes(db: SupabaseClient, barbeariaId: string, q: unknown): Promise<ClienteAchado[]> {
+/**
+ * O `ilike` de uma busca por nome ou, se só vierem números e pontuação de telefone, pelo WhatsApp. É um filtro
+ * de uma coluna só (nunca `.or()`): vírgula e parêntese digitados não viram sintaxe. Null: nada a buscar.
+ */
+export function filtroDeBusca(q: unknown): { coluna: "nome" | "whatsapp"; padrao: string; tamanho: number } | null {
   // o PostgREST troca * por % no like, sem escape possível: sai do texto
   const texto = typeof q === "string" ? q.replaceAll("*", "").trim().slice(0, 60) : "";
-  const porNumero = /^[\d\s()+.-]*$/.test(texto);
   const digitos = texto.replace(/\D/g, "");
-  if ((porNumero ? digitos : texto).length < 2) return [];
+  if (!texto) return null;
+  if (digitos && /^[\d\s()+.-]*$/.test(texto))
+    return { coluna: "whatsapp", padrao: `%${limparWhatsapp(digitos) ?? digitos}%`, tamanho: digitos.length };
+  // o que foi digitado é texto, não curinga
+  return { coluna: "nome", padrao: `%${texto.replace(/[\\%_]/g, "\\$&")}%`, tamanho: texto.length };
+}
+
+/** Até 8, a partir de 2 caracteres (ou dígitos). */
+export async function procurarClientes(db: SupabaseClient, barbeariaId: string, q: unknown): Promise<ClienteAchado[]> {
+  const filtro = filtroDeBusca(q);
+  if (!filtro || filtro.tamanho < 2) return [];
   const clientes = db.from("clientes").select("id, nome, whatsapp").eq("barbearia_id", barbeariaId);
-  const filtrados = porNumero
-    ? clientes.like("whatsapp", `%${limparWhatsapp(digitos) ?? digitos}%`)
-    : // o que foi digitado é texto, não curinga
-      clientes.ilike("nome", `%${texto.replace(/[\\%_]/g, "\\$&")}%`);
-  return dados(await filtrados.order("nome").limit(8)) ?? [];
+  return dados(await clientes.ilike(filtro.coluna, filtro.padrao).order("nome").limit(8)) ?? [];
 }
 
 export async function apagarBloqueio(db: SupabaseClient, barbeariaId: string, id: unknown): Promise<Resposta> {
