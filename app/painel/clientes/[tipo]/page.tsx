@@ -48,7 +48,7 @@ export default async function Automacao({
 
   return (
     // 1.5rem do aviso de demonstração e 61px do cabeçalho: a lista e a ficha rolam separadas
-    <div className="flex h-[calc(100dvh-1.5rem-61px)] min-h-[420px]">
+    <div className={`flex min-h-[420px] ${barbearia.demo ? "h-[calc(100dvh-1.5rem-61px)]" : "h-[calc(100dvh-61px)]"}`}>
       <div className="min-w-0 flex-1 overflow-y-auto px-5 py-[18px]">
         <Abas automacoes={automacoes} atual={a.tipo} />
         <nav aria-label="Seções da automação" className="mt-3 mb-3.5 flex gap-4 border-b border-line">

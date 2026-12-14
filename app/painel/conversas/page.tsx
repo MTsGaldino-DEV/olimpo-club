@@ -1,13 +1,13 @@
 import { AoVivo } from "@/components/AoVivo";
 import { carregarCaixa, carregarConversa, contarPrecisaVoce, type Aba } from "@/lib/servidor/conversas";
-import { barbeariaDoDono } from "@/lib/servidor/painel";
+import { donoDaDemo } from "@/lib/servidor/painel";
 import { Caixa } from "./Caixa";
 import { Conversa } from "./Conversa";
 
 const ABAS: Aba[] = ["conversando", "precisa", "fechadas"];
 
 export default async function Conversas({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  const { db, barbearia, agora } = await barbeariaDoDono();
+  const { db, barbearia, agora } = await donoDaDemo();
   const q = await searchParams;
   const aba = ABAS.find((a) => a === q.aba) ?? "conversando";
   const pagina = Math.max(1, Math.trunc(Number(q.p)) || 1);

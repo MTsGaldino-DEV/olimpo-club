@@ -11,7 +11,7 @@ import { aoEvento, devido, lembreteDevido, podeIniciar, type EstadoSeq } from ".
 import type { Ocupado, Passo, PassoLembrete, Modo, TipoAutomacao } from "../tipos.ts";
 import { carregarBarbearia, carregarOcupacao, dados, todas, type BarbeariaDados } from "./carregar.ts";
 
-type Barbearia = Pick<BarbeariaDados, "id" | "slug" | "expediente">;
+type Barbearia = Pick<BarbeariaDados, "id" | "slug" | "expediente" | "demo">;
 export type Automacao = {
   id: string;
   tipo: TipoAutomacao;
@@ -159,7 +159,8 @@ function montarCampos(base: Base, barbearia: Barbearia, cliente: Cliente, agora:
   return {
     ...(proximo && camposDoAgendamento(base, proximo)),
     nome: cliente.nome.split(" ")[0],
-    link: `${ORIGEM}/${barbearia.slug}`,
+    // o endereço da demonstração é fictício
+    link: `${barbearia.demo ? ORIGEM : (process.env.SITE_URL ?? "http://localhost:3000")}/${barbearia.slug}`,
     ...(barbeiro && { barbeiro: barbeiro.nome }),
     ...(ultima && {
       ultimo_servico: camposDoAgendamento(base, ultima).servicos,

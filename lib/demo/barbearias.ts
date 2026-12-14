@@ -15,6 +15,7 @@ export type DefBarbearia = {
     expediente: Expediente;
     links: { rotulo: string; url: string }[];
     retorno_dias: number;
+    demo: true;
   };
   barbeiros: { nome: string; cor: string }[];
   /** Brinde das automações: um serviço que a barbearia vende. */
@@ -64,6 +65,7 @@ export const DEMO: DefBarbearia[] = [
       expediente: semana([2, 3, 4, 5, 6], 540, 1140),
       links: links("navalha"),
       retorno_dias: 7,
+      demo: true,
     },
     mimo: "pezinho grátis",
     barbeiros: [
@@ -105,6 +107,7 @@ export const DEMO: DefBarbearia[] = [
       expediente: semana([1, 2, 3, 4, 5, 6], 480, 1080),
       links: links("porto"),
       retorno_dias: 7,
+      demo: true,
     },
     mimo: "sobrancelha grátis",
     barbeiros: [

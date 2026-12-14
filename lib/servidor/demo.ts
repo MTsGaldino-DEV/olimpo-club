@@ -20,7 +20,10 @@ export async function resetarBarbearia(db: SupabaseClient, barbeariaId: string, 
 
   // de trás para a frente, por causa das chaves estrangeiras
   for (const [tabela] of [...tabelas].reverse()) ok(await db.from(tabela).delete().eq("barbearia_id", barbeariaId), tabela);
-  ok(await db.from("barbearias").update({ ...def.barbearia, agente: { mimoMaximo: def.mimo }, deslocamento_dias: 0 }).eq("id", barbeariaId), "barbearias");
+  // só as colunas que o dono pode gravar: `slug`, `nota`, `avaliacoes` e `demo` ficam como estão
+  const { nome, cidade, endereco, cor, logo_svg, links, expediente, retorno_dias } = def.barbearia;
+  const volta = { nome, cidade, endereco, cor, logo_svg, links, expediente, retorno_dias, agente: { mimoMaximo: def.mimo }, deslocamento_dias: 0 };
+  ok(await db.from("barbearias").update(volta).eq("id", barbeariaId), "barbearias");
   for (const [tabela, linhas] of tabelas) {
     if (linhas.length === 0) continue;
     ok(await db.from(tabela).insert(linhas.map((l) => ({ ...l, barbearia_id: barbeariaId }))), tabela);

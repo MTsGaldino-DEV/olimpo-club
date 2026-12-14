@@ -43,6 +43,10 @@ export type BarbeariaDados = {
   links: { rotulo: string; url: string }[];
   deslocamentoDias: number;
   retornoDias: number;
+  /** Demonstração: relógio simulado, avisos, conversas e simulador. */
+  demo: boolean;
+  /** false: suspensa pelo operador. */
+  ativa: boolean;
 };
 
 export async function carregarBarbearia(
@@ -51,7 +55,7 @@ export async function carregarBarbearia(
 ): Promise<BarbeariaDados | null> {
   const consulta = db
     .from("barbearias")
-    .select("id, slug, nome, cidade, endereco, cor, logo_svg, nota, avaliacoes, expediente, links, deslocamento_dias, retorno_dias");
+    .select("id, slug, nome, cidade, endereco, cor, logo_svg, nota, avaliacoes, expediente, links, deslocamento_dias, retorno_dias, demo, ativa");
   const b = achado(await ("slug" in filtro ? consulta.eq("slug", filtro.slug) : consulta.eq("id", filtro.id)).maybeSingle());
   if (!b) return null;
   const { logo_svg, deslocamento_dias, retorno_dias, ...resto } = b;

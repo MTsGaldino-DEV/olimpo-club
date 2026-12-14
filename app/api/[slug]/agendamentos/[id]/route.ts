@@ -13,7 +13,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ sl
   const { slug, id } = await params;
   const db = criarAdmin();
   const barbearia = await carregarBarbearia(db, { slug });
-  if (!barbearia) return erro("Barbearia não encontrada.", 404);
+  if (!barbearia?.ativa) return erro("Barbearia não encontrada.", 404);
   const alvo = { barbeariaId: barbearia.id, agendamentoId: id, whatsapp: mudanca.whatsapp };
 
   if (mudanca.acao === "cancelar") {

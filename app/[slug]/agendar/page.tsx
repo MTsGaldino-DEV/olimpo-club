@@ -4,6 +4,7 @@ import { agoraDemo } from "@/lib/relogio";
 import { carregarCatalogo, carregarOcupacao, carregarProximos } from "@/lib/servidor/carregar";
 import { criarAdmin } from "@/lib/supabase/admin";
 import { barbeariaDoSlug } from "../barbearia";
+import { Indisponivel } from "../Indisponivel";
 import { Fluxo } from "./Fluxo";
 
 export default async function Agendar({
@@ -14,6 +15,7 @@ export default async function Agendar({
   searchParams: Promise<{ remarcar?: string | string[]; w?: string | string[] }>;
 }) {
   const b = await barbeariaDoSlug((await params).slug); // já espera o pedido: o "agora" é por acesso
+  if (!b.ativa) return <Indisponivel />;
   const db = criarAdmin();
   const agora = agoraDemo(b.deslocamentoDias);
   const hoje = agora.slice(0, 10);

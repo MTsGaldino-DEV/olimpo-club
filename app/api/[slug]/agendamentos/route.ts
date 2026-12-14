@@ -14,7 +14,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ slug
 
   const db = criarAdmin();
   const barbearia = await carregarBarbearia(db, { slug: (await params).slug });
-  if (!barbearia) return erro("Barbearia não encontrada.", 404);
+  if (!barbearia?.ativa) return erro("Barbearia não encontrada.", 404);
 
   const proximos = await carregarProximos(db, barbearia, numero);
   return Response.json(
@@ -28,7 +28,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ slu
 
   const db = criarAdmin();
   const barbearia = await carregarBarbearia(db, { slug: (await params).slug });
-  if (!barbearia) return erro("Barbearia não encontrada.", 404);
+  if (!barbearia?.ativa) return erro("Barbearia não encontrada.", 404);
 
   const r = await agendar(db, { ...pedido, barbeariaId: barbearia.id, origem: "cliente" });
   if (r.ok) return Response.json({ agendamento: r.agendamento }, { status: 201 });

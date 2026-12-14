@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { moverConversa, responderConversa, simularCliente } from "@/lib/servidor/conversas";
-import { barbeariaDoDono } from "@/lib/servidor/painel";
+import { donoDaDemo } from "@/lib/servidor/painel";
 
 // "layout": o contador do menu muda junto
 function reler<T extends { ok: boolean }>(r: T): T {
@@ -11,16 +11,16 @@ function reler<T extends { ok: boolean }>(r: T): T {
 }
 
 export async function responder(p: { conversaId: string; texto: string }) {
-  const { db, barbearia } = await barbeariaDoDono();
+  const { db, barbearia } = await donoDaDemo();
   return reler(await responderConversa(db, barbearia.id, p));
 }
 
 export async function mover(conversaId: string, estado: "agente" | "dono" | "fechada") {
-  const { db, barbearia } = await barbeariaDoDono();
+  const { db, barbearia } = await donoDaDemo();
   return reler(await moverConversa(db, barbearia.id, conversaId, estado));
 }
 
 export async function enviarComoCliente(p: { whatsapp: string; texto: string }) {
-  const { db, barbearia } = await barbeariaDoDono();
+  const { db, barbearia } = await donoDaDemo();
   return reler(await simularCliente(db, barbearia.id, p));
 }

@@ -3,7 +3,7 @@ import Link from "next/link";
 import { MESES } from "@/lib/agenda";
 import { carregarConfig } from "@/lib/agente/ferramentas";
 import { brl } from "@/lib/horarios";
-import { barbeariaDoDono } from "@/lib/servidor/painel";
+import { donoDaDemo } from "@/lib/servidor/painel";
 import { resultadosDoAgente } from "@/lib/servidor/painel-agente";
 import { AgenteForm } from "./AgenteForm";
 
@@ -11,7 +11,7 @@ const caixa = "rounded-[14px] border border-line bg-card p-3.5";
 const titulo = "font-display text-[15px] font-extrabold";
 
 export default async function Agente() {
-  const { db, barbearia, agora } = await barbeariaDoDono();
+  const { db, barbearia, agora } = await donoDaDemo();
   const [config, { fechados, faturamento }] = await Promise.all([
     carregarConfig(db, barbearia.id),
     resultadosDoAgente(db, barbearia.id, agora),

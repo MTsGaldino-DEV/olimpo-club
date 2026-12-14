@@ -23,6 +23,8 @@ const barbearia: BarbeariaDados = {
   links: [],
   deslocamentoDias: 0,
   retornoDias: 7,
+  demo: true,
+  ativa: true,
 };
 const catalogo = { barbeiros: [{ id: "joao", nome: "João", cor: "#000" }], servicos: S };
 

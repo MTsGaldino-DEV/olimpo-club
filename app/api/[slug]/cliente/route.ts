@@ -14,7 +14,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ slug
 
   const db = criarAdmin();
   const barbearia = await carregarBarbearia(db, { slug: (await params).slug });
-  if (!barbearia) return erro("Barbearia não encontrada", 404);
+  if (!barbearia?.ativa) return erro("Barbearia não encontrada", 404);
   const cliente = await acharCliente(db, barbearia.id, numero);
   if (!cliente) return Response.json({ conhecido: false });
 

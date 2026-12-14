@@ -25,14 +25,16 @@ const ITENS: [href: string, rotulo: string, Icone: LucideIcon][] = [
   ["/painel/ajustes", "Ajustes", Settings],
 ];
 
+const SO_DEMO = ["/painel/conversas", "/painel/simulador"];
+
 const item = "relative flex w-16 flex-col items-center gap-1 rounded-xl py-2 text-[10px] font-semibold";
 const apagado = "text-suave hover:bg-bg";
 
-export function Menu({ temPlano, precisa }: { temPlano: boolean; precisa: number }) {
+export function Menu({ demo, temPlano, precisa }: { demo: boolean; temPlano: boolean; precisa: number }) {
   const caminho = usePathname();
   return (
     <nav aria-label="Menu do painel" className="flex w-[72px] shrink-0 flex-col items-center gap-1.5 border-r border-line bg-card py-3.5">
-      {ITENS.filter(([href]) => temPlano || href !== "/painel/assinantes").map(([href, rotulo, Icone]) => {
+      {ITENS.filter(([href]) => (temPlano || href !== "/painel/assinantes") && (demo || !SO_DEMO.includes(href))).map(([href, rotulo, Icone]) => {
         // Configurar agente fica dentro de Conversas
         const onde = caminho === "/painel/agente" ? "/painel/conversas" : caminho;
         const atual = href === "/painel" ? onde === href : onde.startsWith(href);

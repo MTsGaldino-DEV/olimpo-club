@@ -43,13 +43,14 @@ function ok<T>(r: { data: T; error: { message: string } | null }, onde: string):
   return r.data as NonNullable<T>;
 }
 
-export async function criarBarbeariaTeste(db: SupabaseClient, o: { donoId?: string } = {}) {
+/** De demonstração por padrão (muitos testes mexem no relógio); `demo: false` para barbearia real. */
+export async function criarBarbeariaTeste(db: SupabaseClient, o: { donoId?: string; demo?: boolean } = {}) {
   const slug = `teste-${randomUUID().slice(0, 8)}`;
   const expediente = Object.fromEntries([0, 1, 2, 3, 4, 5, 6].map((d) => [String(d), [480, 1200]]));
   const barbearia = ok(
     await db
       .from("barbearias")
-      .insert({ slug, nome: "Barbearia de teste", cor: "#c8902a", expediente, dono_id: o.donoId ?? null })
+      .insert({ slug, nome: "Barbearia de teste", cor: "#c8902a", expediente, demo: o.demo ?? true, dono_id: o.donoId ?? null })
       .select("id")
       .single(),
     "barbearias",

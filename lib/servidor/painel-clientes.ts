@@ -20,7 +20,7 @@ import {
 import { achado, dados, todas, type BarbeariaDados } from "./carregar.ts";
 import { objeto, recusa, type Resposta } from "./painel-agenda.ts";
 
-type Barbearia = Pick<BarbeariaDados, "id" | "slug" | "expediente" | "retornoDias" | "deslocamentoDias">;
+type Barbearia = Pick<BarbeariaDados, "id" | "slug" | "expediente" | "retornoDias" | "deslocamentoDias" | "demo">;
 
 export const LISTAS = ["revisar", "sequencia", "responderam", "voltaram", "sem_resposta", "pararam"] as const;
 export type Lista = (typeof LISTAS)[number];
@@ -578,7 +578,8 @@ export async function carregarLateral(
     ),
     barbeiro: todos.find((b) => b.id === costume)?.nome ?? null,
     gasto: visitas.reduce((soma, m) => soma + Number(m.total), 0),
-    conversaId: conversa?.conversaId ?? null,
+    // a tela de conversas só existe na demonstração
+    conversaId: barbearia.demo ? (conversa?.conversaId ?? null) : null,
     resposta: s?.estado === "respondeu" || s?.estado === "parou" ? (conversa?.texto ?? null) : null,
     naoChamar: cliente.nao_chamar.includes(a.tipo),
     sequencia: s ? { id: s.id, estado: s.estado, passo: s.passo_feito, total: a.passos.length } : null,

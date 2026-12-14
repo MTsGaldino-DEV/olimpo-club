@@ -3,6 +3,7 @@ import Link from "next/link";
 import { situacaoDoDia } from "@/lib/horarios";
 import { hojeDemo } from "@/lib/relogio";
 import { barbeariaDoSlug } from "./barbearia";
+import { Indisponivel } from "./Indisponivel";
 import { Topo } from "./Topo";
 
 const botao = "flex h-[52px] items-center justify-center gap-2 rounded-2xl text-[15px]";
@@ -11,6 +12,7 @@ const FUNDO =
 
 export default async function Biolink({ params }: { params: Promise<{ slug: string }> }) {
   const b = await barbeariaDoSlug((await params).slug);
+  if (!b.ativa) return <Indisponivel />;
   // o dono edita os links: só entra endereço http(s), nunca `javascript:` e afins
   const links = b.links.filter((l) => /^https?:\/\//i.test(l.url));
   return (

@@ -3,14 +3,14 @@ import Link from "next/link";
 import { AoVivo } from "@/components/AoVivo";
 import { mascaraWhatsapp, whatsappCompleto } from "@/lib/rotulos";
 import { carregarChat, carregarContatos } from "@/lib/servidor/conversas";
-import { barbeariaDoDono } from "@/lib/servidor/painel";
+import { donoDaDemo } from "@/lib/servidor/painel";
 import { botaoEscuro, campo, rotulo } from "../agenda/Dialogo";
 import { Simulador } from "./Simulador";
 
 const texto = (v: string | string[] | undefined) => (typeof v === "string" ? v : "");
 
 export default async function PaginaSimulador({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  const { db, barbearia, agora } = await barbeariaDoDono();
+  const { db, barbearia, agora } = await donoDaDemo();
   const q = await searchParams;
   const busca = texto(q.q).slice(0, 60);
   const numero = whatsappCompleto(texto(q.n));
