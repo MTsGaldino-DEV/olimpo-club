@@ -125,6 +125,7 @@ test("busca, marca e responde: horário do agente, sequência voltou, conversa c
     automacao_id: automacao,
     cliente_id: sumido,
     iniciada_em: hoje,
+    passo_feito: 1,
   });
 
   const f = falso(

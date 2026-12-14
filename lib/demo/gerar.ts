@@ -464,10 +464,11 @@ export function gerarDemo(def: DefBarbearia, hoje: string, semente: number) {
 
   // Os 45 dias anteriores ficam com 47% a 58%, para os números do mês parecerem com a semana que vem.
   for (let n = 45; n >= 1; n--) lotar(addDias(hoje, -n), 0.47, volume);
-  // Hoje e os próximos 7 dias: 55% a 66%. A fila é grande o bastante para ninguém passar de 2 horários.
+  // Hoje e os próximos 7 dias: 55% a 66%. Do 8º ao 14º, mais ralo (20%), para a agenda não esvaziar quando a demo
+  // avança. Assim a fila ainda é grande o bastante para ninguém passar de 2 horários.
   const comFuturo = [...volume, ...clientes.map((_, i) => i).filter((i) => i >= 12 && i < 52 && i !== 18)];
   vez = 0;
-  for (let n = 0; n <= 7; n++) lotar(addDias(hoje, n), 0.55, comFuturo);
+  for (let n = 0; n <= 14; n++) lotar(addDias(hoje, n), n <= 7 ? 0.55 : 0.2, comFuturo);
 
   // --- preço, na ordem dos atendimentos, com a mesma regra do agendamento ---
   agendamentos.sort((a, b) => a.inicio.localeCompare(b.inicio));

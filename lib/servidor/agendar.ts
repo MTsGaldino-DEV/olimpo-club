@@ -177,7 +177,7 @@ export async function agendar(db: SupabaseClient, p: PedidoAgendamento): Promise
   if (!gravado) return OCUPADO;
   const id: string = gravado.data!.id;
 
-  await fecharSequencias(db, barbearia.id, clienteId!, id);
+  await fecharSequencias(db, barbearia.id, clienteId!, id, hoje);
   return {
     ok: true,
     agendamento: { id, barbeiroId: gravado.barbeiroId, inicio: p.inicio, min, total: preco.total, aviso: preco.aviso, uso: preco.uso },
@@ -187,11 +187,12 @@ export async function agendar(db: SupabaseClient, p: PedidoAgendamento): Promise
 /**
  * Lembretes ficam de fora: há um por agendamento (`referencia_id`) e marcar de novo não encerra o anterior.
  * Plano vencido também: a cobrança para quando pagam, cancelam o plano ou o cliente responde, não por marcar horário.
+ * Sequência sem nenhuma mensagem enviada é só encerrada: o cliente não voltou por causa dela.
  * O agendamento já está gravado: falha aqui só vai para o log, senão o cliente tentaria de novo. */
-async function fecharSequencias(db: SupabaseClient, barbeariaId: string, clienteId: string, agendamentoId: string) {
+async function fecharSequencias(db: SupabaseClient, barbeariaId: string, clienteId: string, agendamentoId: string, hoje: string) {
   const abertas = await db
     .from("sequencias")
-    .select("id, estado, automacoes!inner(tipo)")
+    .select("id, estado, passo_feito, automacoes!inner(tipo)")
     .eq("barbearia_id", barbeariaId)
     .eq("cliente_id", clienteId)
     .neq("automacoes.tipo", "lembrete")
@@ -201,7 +202,11 @@ async function fecharSequencias(db: SupabaseClient, barbeariaId: string, cliente
   for (const s of abertas.data) {
     const r = await db
       .from("sequencias")
-      .update({ estado: aoEvento(s.estado as EstadoSeq, "agendou"), agendamento_id: agendamentoId })
+      .update(
+        s.passo_feito === 0
+          ? { estado: "encerrada", encerrada_em: hoje, rascunho: null }
+          : { estado: aoEvento(s.estado as EstadoSeq, "agendou"), agendamento_id: agendamentoId },
+      )
       .eq("barbearia_id", barbeariaId)
       .eq("id", s.id);
     if (r.error) console.error("fecharSequencias:", r.error.message);

@@ -170,11 +170,25 @@ test("agendar fecha a sequência do cliente", () =>
     const [clienteId] = await criarClientes(db, barbeariaId, ["33998124471"]);
     const automacaoId = await inserir("automacoes", { barbearia_id: barbeariaId, tipo: "sumido", passos: [] });
     const sequenciaId = await inserir("sequencias", {
-      barbearia_id: barbeariaId, automacao_id: automacaoId, cliente_id: clienteId, iniciada_em: hoje,
+      barbearia_id: barbeariaId, automacao_id: automacaoId, cliente_id: clienteId, iniciada_em: hoje, passo_feito: 1,
     });
     const a = feito(await pedir(t, { cliente: { id: clienteId } }));
     const s = await db.from("sequencias").select("estado, agendamento_id").eq("id", sequenciaId).single();
     assert.deepEqual(s.data, { estado: "voltou", agendamento_id: a.id });
+  }));
+
+test("sequência sem nenhuma mensagem enviada é encerrada, não conta como retorno", () =>
+  comLoja(async (t) => {
+    const barbeariaId = t.barbeariaId;
+    const [clienteId] = await criarClientes(db, barbeariaId, ["33998124471"]);
+    const automacaoId = await inserir("automacoes", { barbearia_id: barbeariaId, tipo: "sumido", passos: [] });
+    const sequenciaId = await inserir("sequencias", {
+      barbearia_id: barbeariaId, automacao_id: automacaoId, cliente_id: clienteId, iniciada_em: hoje,
+      rascunho: { passo: 1, texto: "Oi", mimo: null, editada: false, programadoPara: null },
+    });
+    feito(await pedir(t, { cliente: { id: clienteId } }));
+    const s = await db.from("sequencias").select("estado, agendamento_id, encerrada_em, rascunho").eq("id", sequenciaId).single();
+    assert.deepEqual(s.data, { estado: "encerrada", agendamento_id: null, encerrada_em: hoje, rascunho: null });
   }));
 
 test("cancelar exige o WhatsApp do próprio cliente", () =>
@@ -290,7 +304,7 @@ test("novo agendamento não mexe nos lembretes dos anteriores", () =>
       });
     };
     const lembrete = await sequencia("lembrete", { referencia_id: primeiro.id, agendamento_id: primeiro.id });
-    const sumido = await sequencia("sumido", {});
+    const sumido = await sequencia("sumido", { passo_feito: 1 });
     const segundo = feito(await pedir(t, { hora: "11:00", cliente: { id: clienteId } }));
     const ler = async (id: string) => (await db.from("sequencias").select("estado, agendamento_id").eq("id", id).single()).data;
     assert.deepEqual(await ler(sumido), { estado: "voltou", agendamento_id: segundo.id });

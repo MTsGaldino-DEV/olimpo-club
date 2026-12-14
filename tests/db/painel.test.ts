@@ -102,6 +102,12 @@ test("o dono simula dias e reinicia a própria barbearia, sem tocar em outra", a
   assert.equal((await loja(outra.barbeariaId)).deslocamento_dias, 3);
 });
 
+test("o reinício deixa o agente oferecer só o mimo que a barbearia vende", async () => {
+  await resetarBarbearia(comoA, demoId);
+  const r = await db.from("barbearias").select("agente").eq("id", demoId).single();
+  assert.deepEqual(r.data?.agente, { mimoMaximo: def.mimo });
+});
+
 test("o dono não simula nem reinicia a barbearia alheia", async () => {
   const antes = await linhas(outra.barbeariaId);
   await assert.rejects(simularProximoDia(comoA, outra.barbeariaId));

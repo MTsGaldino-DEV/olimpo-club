@@ -61,6 +61,17 @@ test("horários de hoje em diante caem no expediente, fora do almoço, com 50 a 
   }
 });
 
+test("a agenda continua com horários por 14 dias, para a demo avançar sem esvaziar", () => {
+  for (const { hoje, def, d, onde } of CASOS) {
+    for (let n = 0; n <= 14; n++) {
+      const dia = addDias(hoje, n);
+      if (!def.barbearia.expediente[diaSemana(dia)]) continue;
+      for (const b of d.barbeiros)
+        assert.ok(d.agendamentos.some((a) => a.barbeiro_id === b.id && doBanco(a.inicio).startsWith(dia)), `${onde}: ${b.nome} sem horário em ${dia}`);
+    }
+  }
+});
+
 test("há clientes sumidos hoje e pelo menos um que vira sumido amanhã", () => {
   for (const { hoje, d, onde } of CASOS) {
     const c = clientes(d, hoje);
