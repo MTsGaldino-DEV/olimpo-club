@@ -182,12 +182,24 @@ test("mesma semente, mesma saída; ids não se repetem entre barbearias", () => 
 });
 
 test("nomes fictícios e WhatsApps no formato 33 9 0000-xxxx", () => {
-  const famosos = /neymar|pel[eé] |ronaldo|messi|ronaldinho|thiago silva|lucas moura|gabriel jesus|anitta|silvio santos|ayrton|lula|bolsonaro|rom[aá]rio|paulo guedes|thiago lacerda|pedro sampaio|henrique meireles|eduardo braga|bruno barreto/i;
+  const famosos = /neymar|pel[eé] |ronaldo|messi|ronaldinho|thiago silva|lucas moura|gabriel jesus|anitta|silvio santos|ayrton|lula|bolsonaro|rom[aá]rio|paulo guedes|thiago lacerda|pedro sampaio|henrique meireles|eduardo braga|bruno barreto|diego alves|m[aá]rcio rezende/i;
   for (const { d, onde } of CASOS.slice(0, DEMO.length)) {
     assert.equal(new Set(d.clientes.map((c) => c.whatsapp)).size, d.clientes.length, onde);
     for (const c of d.clientes) {
       assert.doesNotMatch(c.nome, famosos);
       assert.match(c.whatsapp, /^3390000\d{4}$/);
     }
+  }
+});
+
+test("o mimo das automações é um serviço que a barbearia vende", () => {
+  for (const { def, d, onde } of CASOS) {
+    const esperado = def.barbearia.slug === "porto" ? "sobrancelha grátis" : "pezinho grátis";
+    const nosPassos = d.automacoes.flatMap((a) => a.passos).flatMap((p) => ("mimo" in p && p.mimo ? [p.mimo] : []));
+    assert.deepEqual([...new Set(nosPassos)], [esperado], onde);
+    const enviados = d.mensagens.filter((m) => m.mimo !== null);
+    assert.ok(enviados.length > 0, onde);
+    for (const m of enviados) assert.equal(m.mimo, esperado, onde);
+    if (def.barbearia.slug === "porto") for (const m of d.mensagens) assert.doesNotMatch(m.texto, /pezinho/i, onde);
   }
 });

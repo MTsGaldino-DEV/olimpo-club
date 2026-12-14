@@ -62,7 +62,10 @@ export function gerarDemo(def: DefBarbearia, hoje: string, semente: number) {
     servico_ids: p.servicos.map(sid),
     ativo: true,
   }));
-  const automacoes = AUTOMACOES.map((a) => ({ id: id(), tipo: a.tipo, ligada: true, modo: a.modo, passos: a.passos, config: a.config }));
+  const automacoes = AUTOMACOES.map((a) => {
+    const passos = (a.passos as (Passo | PassoLembrete)[]).map((p) => ("mimo" in p && p.mimo ? { ...p, mimo: def.mimo } : p));
+    return { id: id(), tipo: a.tipo, ligada: true, modo: a.modo, passos, config: a.config };
+  });
 
   const clientes = def.clientes.map((nome, i) => ({
     id: id(),

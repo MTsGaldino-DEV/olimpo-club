@@ -17,6 +17,8 @@ export type DefBarbearia = {
     retorno_dias: number;
   };
   barbeiros: { nome: string; cor: string }[];
+  /** Brinde das automações: um serviço que a barbearia vende. */
+  mimo: string;
   /** `itens`: chaves dos serviços do combo. */
   servicos: { chave: string; nome: string; tipo: string; preco: number; min: number; itens?: string[] }[];
   planos: { nome: string; preco: number; tipo: "cortes" | "livre"; cortes_mes: number | null; servicos: string[] }[];
@@ -60,6 +62,7 @@ export const DEMO: DefBarbearia[] = [
       links: links("navalha"),
       retorno_dias: 7,
     },
+    mimo: "pezinho grátis",
     barbeiros: [
       { nome: "Erivelton", cor: "#f3a44b" },
       { nome: "João", cor: "#5b7ff0" },
@@ -80,7 +83,7 @@ export const DEMO: DefBarbearia[] = [
       "Adriano Pacheco,Breno Quintela,Caio Sarmento,Danilo Furtado,Elias Brandão,Fábio Seixas,Gilson Arruda,Heitor Valença," +
       "Igor Macedo,Jonas Peixoto,Kauê Bittencourt,Leandro Sampaio,Márcio Toledo,Nícolas Barreto,Otávio Lacerda,Paulo Sena," +
       "Renan Coutinho,Sérgio Melo,Tales Amorim,Ubiratan Pires,Vitor Camargo,Wagner Siqueira,Yuri Damasceno,Alan Frota," +
-      "Bruno Teles,César Vilela,Diego Alves,Emerson Prado,Flávio Marinho,Gustavo Pires,Hugo Sales,Ítalo Guedes," +
+      "Bruno Teles,César Vilela,Diego Quirino,Emerson Prado,Flávio Marinho,Gustavo Pires,Hugo Sales,Ítalo Guedes," +
       "Jeferson Lobo,Lucas Ferraz,Mateus Galvão,Natan Cordeiro,Pedro Assunção,Rafael Dorneles,Samuel Portela,Thiago Ramos",
       150,
     ),
@@ -100,6 +103,7 @@ export const DEMO: DefBarbearia[] = [
       links: links("porto"),
       retorno_dias: 7,
     },
+    mimo: "sobrancelha grátis",
     barbeiros: [
       { nome: "Nando", cor: "#4f7cf3" },
       { nome: "Caíque", cor: "#e5484d" },
@@ -131,6 +135,9 @@ export type DefAutomacao = {
   config: Record<string, string | number | boolean>;
 };
 
+/** Marca o passo que leva brinde; `gerarDemo` troca pelo `mimo` da barbearia. */
+const MIMO = "mimo da casa";
+
 export const AUTOMACOES: DefAutomacao[] = [
   {
     tipo: "lembrete",
@@ -161,7 +168,7 @@ export const AUTOMACOES: DefAutomacao[] = [
         nome: "Última chamada",
         aposDias: 7,
         modelo: "Última dessa vez, {nome} 😄 Separei {mimo} pra você até {validade}. É só agendar: {link}",
-        mimo: "pezinho grátis",
+        mimo: MIMO,
       },
     ],
     config: { padraoDias: 30, usarRitmo: true, naoChamarAssinantes: true, pausaDias: 60, horarioEnvio: "10:00" },
@@ -174,14 +181,14 @@ export const AUTOMACOES: DefAutomacao[] = [
         nome: "Parabéns",
         aposDias: 0,
         modelo: "Parabéns, {nome}! 🎉 Seu presente é {mimo}, vale até {validade}. É só agendar: {link}",
-        mimo: "pezinho grátis",
+        mimo: MIMO,
       },
       {
         // 15 dias de validade: 10 depois do primeiro envio faltam 5
         nome: "Presente vencendo",
         aposDias: 10,
         modelo: "{nome}, seu presente ({mimo}) vence em {validade}. Bora marcar com o {barbeiro}? {link}",
-        mimo: "pezinho grátis",
+        mimo: MIMO,
       },
     ],
     config: { validadeDias: 15, horarioEnvio: "10:00" },
