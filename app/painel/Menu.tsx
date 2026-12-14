@@ -25,26 +25,33 @@ const ITENS: [href: string, rotulo: string, Icone: LucideIcon][] = [
   ["/painel/ajustes", "Ajustes", Settings],
 ];
 
-const item = "flex w-16 flex-col items-center gap-1 rounded-xl py-2 text-[10px] font-semibold";
+const item = "relative flex w-16 flex-col items-center gap-1 rounded-xl py-2 text-[10px] font-semibold";
 const apagado = "text-suave hover:bg-bg";
 
-export function Menu({ temPlano }: { temPlano: boolean }) {
+export function Menu({ temPlano, precisa }: { temPlano: boolean; precisa: number }) {
   const caminho = usePathname();
   return (
     <nav aria-label="Menu do painel" className="flex w-[72px] shrink-0 flex-col items-center gap-1.5 border-r border-line bg-card py-3.5">
       {ITENS.filter(([href]) => temPlano || href !== "/painel/assinantes").map(([href, rotulo, Icone]) => {
         const atual = href === "/painel" ? caminho === href : caminho.startsWith(href);
+        const esperando = href === "/painel/conversas" ? precisa : 0;
+        const nome = esperando ? `${rotulo}: ${esperando} ${esperando === 1 ? "precisa" : "precisam"} de você` : rotulo;
         return (
           <Link
             key={href}
             href={href}
-            title={rotulo}
-            aria-label={rotulo}
+            title={nome}
+            aria-label={nome}
             aria-current={atual ? "page" : undefined}
             className={`${item} ${atual ? "bg-[#eef2ff] text-[#3c5fd6]" : apagado}`}
           >
             <Icone aria-hidden className="size-[18px]" />
             {rotulo}
+            {esperando > 0 && (
+              <span aria-hidden className="absolute right-2 top-0.5 grid h-[15px] min-w-[15px] place-items-center rounded-full bg-red px-1 text-[9px] font-bold text-white">
+                {esperando > 99 ? "99+" : esperando}
+              </span>
+            )}
           </Link>
         );
       })}

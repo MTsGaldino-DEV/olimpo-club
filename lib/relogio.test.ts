@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { agoraDemo, hojeDemo, paraBanco, doBanco, diasEntre, addMeses } from "./relogio.ts";
+import { agoraDemo, hojeDemo, instanteDemo, paraBanco, doBanco, diasEntre, addMeses } from "./relogio.ts";
 
 const real = new Date("2026-12-14T02:30:00Z"); // 13/12 às 23:30 em Brasília
 
@@ -31,4 +31,10 @@ test("dias e meses", () => {
   assert.equal(addMeses("2026-01-31", 1), "2026-02-28");
   assert.equal(addMeses("2026-01-31", 2), "2026-03-31");
   assert.equal(addMeses("2026-11-20", 1), "2026-12-20");
+});
+
+test("instanteDemo: o agora da demo com segundos, para ordenar mensagens do mesmo minuto", () => {
+  const real = new Date("2026-03-10T12:00:42.500Z");
+  assert.equal(instanteDemo(2, real), "2026-03-12T12:00:42.500Z");
+  assert.equal(doBanco(instanteDemo(2, real)), agoraDemo(2, real));
 });

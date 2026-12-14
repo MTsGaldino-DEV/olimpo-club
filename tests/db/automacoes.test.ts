@@ -5,7 +5,7 @@ import { randomUUID } from "node:crypto";
 import { after, test } from "node:test";
 import { AUTOMACOES } from "../../lib/demo/barbearias.ts";
 import { addDias } from "../../lib/horarios.ts";
-import { doBanco, hojeDemo, paraBanco } from "../../lib/relogio.ts";
+import { agoraDemo, doBanco, hojeDemo, paraBanco } from "../../lib/relogio.ts";
 import { remarcar } from "../../lib/servidor/agendar.ts";
 import { camposDoCliente, enviarModelo, rodarAutomacoes } from "../../lib/servidor/automacoes.ts";
 import { carregarBarbearia, carregarOcupacao } from "../../lib/servidor/carregar.ts";
@@ -127,7 +127,10 @@ test("sumido: 0, +3, +7, encerra sem resposta, pausa de 60 dias; semi e envio pr
   assert.deepEqual([seq.cliente_id, seq.estado, seq.passo_feito, seq.iniciada_em, seq.ultimo_envio], [id, "na_sequencia", 1, hoje, hoje]);
   let msgs = await mensagens(loja);
   assert.equal(msgs.length, 1);
-  assert.deepEqual([msgs[0].autor, msgs[0].passo, msgs[0].sequencia_id, doBanco(msgs[0].em)], ["automacao", 1, seq.id, `${hoje}T10:00`]);
+  assert.deepEqual([msgs[0].autor, msgs[0].passo, msgs[0].sequencia_id], ["automacao", 1, seq.id]);
+  // às 10:00, ou antes disso se o agora da demo ainda não chegou lá
+  const em = doBanco(msgs[0].em);
+  assert.ok(em.startsWith(hoje) && em <= `${hoje}T10:00`, em);
 
   await avancar(loja, 2);
   assert.equal((await mensagens(loja)).length, 1);
@@ -438,4 +441,19 @@ test("ocupação com mais de 1000 linhas não perde bloqueio: horário tomado n�
   const ocupados = await carregarOcupacao(db, loja.barbeariaId, hoje, dia(13));
   assert.equal(ocupados.length, 1001);
   assert.ok(ocupados.some((o) => o.barbeiroId === loja.barbeiroIds[0]));
+});
+
+test("o envio não fica com hora à frente do agora da demo: a resposta do cliente vem depois", async () => {
+  const envio = async (horarioEnvio: string) => {
+    const loja = await novaLoja();
+    const config = AUTOMACOES.find((a) => a.tipo === "sumido")!.config;
+    await automacao(loja, "sumido", { config: { ...config, horarioEnvio } });
+    await sumido(loja);
+    await rodarAutomacoes(db, loja.barbeariaId);
+    return doBanco((await mensagens(loja))[0].em);
+  };
+  const antes = agoraDemo(0);
+  const tarde = await envio("23:59"); // horário que ainda não chegou: vale o agora
+  assert.ok(tarde >= antes && tarde <= agoraDemo(0), tarde);
+  assert.equal(await envio("00:00"), `${hoje}T00:00`); // já passou: vale o configurado
 });

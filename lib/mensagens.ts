@@ -17,6 +17,8 @@ export const CAMPOS: Record<TipoAutomacao, string[]> = {
 const PARAR = /(?<![\p{L}\p{N}_])(?:parar|pare|sair|stop|n[ãa]o\s+quero\s+mais)(?![\p{L}\p{N}_])/iu;
 export const pediuParar = (texto: string): boolean => PARAR.test(texto.normalize("NFC"));
 
+export const FORA_DA_JANELA = "Fora da janela de 24 horas. No WhatsApp oficial, só dá para mandar um modelo aprovado.";
+
 /** Texto livre só até 24 horas (inclusive) depois da última mensagem do cliente. */
 export function janelaAberta(ultimaDoCliente: string | null, agora: string): boolean {
   if (!ultimaDoCliente) return false;

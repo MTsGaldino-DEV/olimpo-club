@@ -168,6 +168,26 @@ export async function camposDoCliente(
   return montarCampos(base, barbearia, cliente, agora);
 }
 
+/** Uma conversa por número. A nova fica no estado padrão ("agente"): quem responder é atendido por ele. */
+export async function acharOuCriarConversa(db: SupabaseClient, barbeariaId: string, whatsapp: string, clienteId: string | null) {
+  dados(
+    await db
+      .from("conversas")
+      .upsert(
+        { barbearia_id: barbeariaId, cliente_id: clienteId, whatsapp },
+        { onConflict: "barbearia_id,whatsapp", ignoreDuplicates: true },
+      ),
+  );
+  return dados(
+    await db
+      .from("conversas")
+      .select("id, cliente_id, estado")
+      .eq("barbearia_id", barbeariaId)
+      .eq("whatsapp", whatsapp)
+      .single(),
+  )! as { id: string; cliente_id: string | null; estado: "agente" | "precisa_voce" | "dono" | "fechada" };
+}
+
 /** Grava o envio na conversa do cliente e avança a sequência. `em` é texto local "YYYY-MM-DDTHH:mm". */
 export async function enviarModelo(
   db: SupabaseClient,
@@ -186,18 +206,7 @@ export async function enviarModelo(
   const { whatsapp } = dados(
     await db.from("clientes").select("whatsapp").eq("barbearia_id", p.barbeariaId).eq("id", p.clienteId).single(),
   )!;
-  // conversa nova fica no estado padrão ("agente"): quem responder é atendido por ele
-  dados(
-    await db
-      .from("conversas")
-      .upsert(
-        { barbearia_id: p.barbeariaId, cliente_id: p.clienteId, whatsapp },
-        { onConflict: "barbearia_id,whatsapp", ignoreDuplicates: true },
-      ),
-  );
-  const conversa = dados(
-    await db.from("conversas").select("id").eq("barbearia_id", p.barbeariaId).eq("whatsapp", whatsapp).single(),
-  )!;
+  const conversa = await acharOuCriarConversa(db, p.barbeariaId, whatsapp, p.clienteId);
   const r = await db.from("mensagens").insert({
     barbearia_id: p.barbeariaId,
     conversa_id: conversa.id,
@@ -412,7 +421,8 @@ export async function rodarAutomacoes(
         texto: r.texto,
         mimo: r.mimo,
         editada: r.editada,
-        em: `${hoje}T${a.config.horarioEnvio ?? "10:00"}`,
+        // nunca à frente do agora da demo: a resposta do cliente ficaria antes da mensagem que ela responde
+        em: [`${hoje}T${a.config.horarioEnvio ?? "10:00"}`, agora].sort()[0],
       });
       total.enviadas++;
     };

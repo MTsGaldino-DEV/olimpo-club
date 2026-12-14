@@ -17,6 +17,10 @@ export function agoraDemo(deslocamentoDias: number, real: Date = new Date()): st
   return `${addDias(l.slice(0, 10), deslocamentoDias)}${l.slice(10)}`;
 }
 
+/** O agora da demo como instante, com segundos: `em` de mensagem, para ordenar as do mesmo minuto. */
+export const instanteDemo = (deslocamentoDias: number, real: Date = new Date()) =>
+  new Date(real.getTime() + deslocamentoDias * 86_400_000).toISOString();
+
 export const hojeDemo = (deslocamentoDias: number, real: Date = new Date()) =>
   agoraDemo(deslocamentoDias, real).slice(0, 10);
 
