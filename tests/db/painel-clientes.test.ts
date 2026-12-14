@@ -5,7 +5,7 @@ import { after, before, test } from "node:test";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { agenteManual } from "../../lib/agente/manual.ts";
 import { AUTOMACOES } from "../../lib/demo/barbearias.ts";
-import { addDias } from "../../lib/horarios.ts";
+import { addDias, DIAS_CURTOS, diaSemana } from "../../lib/horarios.ts";
 import { agoraDemo, doBanco, hojeDemo, paraBanco } from "../../lib/relogio.ts";
 import { camposDoCliente, rodarAutomacoes } from "../../lib/servidor/automacoes.ts";
 import { carregarBarbearia, type BarbeariaDados } from "../../lib/servidor/carregar.ts";
@@ -393,11 +393,13 @@ test("mensagem editada não congela os horários: eles são preenchidos na hora 
   assert.equal((await db.from("bloqueios").delete().eq("id", lotado)).error, null);
 
   // o dono viu `antes`; o primeiro horário é ocupado enquanto ele edita
-  const [hora] = antes.horario_1.split(" ").slice(1);
+  // depois do último horário do dia ele é de amanhã: o bloqueio parte do dia dele, não de hoje
+  const [semana, hora] = antes.horario_1.split(" ");
+  const quando = [0, 1, 2, 3, 4, 5, 6].map(dia).find((d) => DIAS_CURTOS[diaSemana(d)] === semana)!;
   await gravar("bloqueios", {
     barbearia_id: loja.barbeariaId,
-    inicio: paraBanco(`${hoje}T${hora}`),
-    fim: paraBanco(`${dia(1)}T${hora}`),
+    inicio: paraBanco(`${quando}T${hora}`),
+    fim: paraBanco(`${addDias(quando, 1)}T${hora}`),
   });
   const agora = await campos();
   assert.notEqual(agora.horario_1, antes.horario_1);

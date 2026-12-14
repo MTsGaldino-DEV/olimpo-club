@@ -458,7 +458,9 @@ test("o envio não fica com hora à frente do agora da demo: a resposta do clien
   assert.equal(await envio("00:00"), `${hoje}T00:00`); // já passou: vale o configurado
 });
 
-test("agendado: simular o dia envia pela data, sem esperar a hora; rodar sem simular compara a hora", async () => {
+test("agendado: simular o dia envia pela data, sem esperar a hora; rodar sem simular compara a hora", async (t) => {
+  // meio-dia: às 23:59 o envio marcado para `hoje` já teria chegado
+  t.mock.timers.enable({ apis: ["Date"], now: new Date(paraBanco(`${hoje}T12:00`)) });
   const loja = await novaLoja();
   await automacao(loja, "sumido", { modo: "semi" });
   const um = await sumido(loja);
