@@ -9,7 +9,7 @@ import { agoraDemo, diasEntre, doBanco, paraBanco } from "../relogio.ts";
 import { ehSumido, ritmo } from "../ritmo.ts";
 import { aoEvento, devido, lembreteDevido, podeIniciar, type EstadoSeq } from "../sequencia.ts";
 import type { Ocupado, Passo, PassoLembrete, Modo, TipoAutomacao } from "../tipos.ts";
-import { carregarBarbearia, carregarOcupacao, dados, type BarbeariaDados } from "./carregar.ts";
+import { carregarBarbearia, carregarOcupacao, dados, todas, type BarbeariaDados } from "./carregar.ts";
 
 type Barbearia = Pick<BarbeariaDados, "id" | "slug" | "expediente">;
 type Automacao = {
@@ -47,23 +47,12 @@ type Sequencia = {
   rascunho: Rascunho | null;
 };
 
-/** Todas as linhas: o PostgREST corta cada resposta (1000) sem avisar. */
-async function tudo<T>(db: SupabaseClient, tabela: string, colunas: string, barbeariaId: string, filtro: Record<string, string> = {}) {
-  const linhas: T[] = [];
-  for (;;) {
-    const r = dados(
-      await db
-        .from(tabela)
-        .select(colunas)
-        .eq("barbearia_id", barbeariaId)
-        .match(filtro)
-        .order("id")
-        .range(linhas.length, linhas.length + 999),
-    ) as T[] | null;
-    if (!r?.length) return linhas;
-    linhas.push(...r);
-  }
-}
+/** Um `{campo}` que `preencher` não trocou. */
+const SOBRA = /\{\w+\}/;
+
+/** A tabela inteira da barbearia. */
+const tudo = <T>(db: SupabaseClient, tabela: string, colunas: string, barbeariaId: string, filtro: Record<string, string> = {}) =>
+  todas<T>(() => db.from(tabela).select(colunas).eq("barbearia_id", barbeariaId).match(filtro).order("id"));
 
 function porChave<T>(linhas: T[], chave: (l: T) => string): Map<string, T[]> {
   const mapa = new Map<string, T[]>();
@@ -88,7 +77,7 @@ async function carregarBase(db: SupabaseClient, barbearia: Barbearia, hoje: stri
     ler<{ id: string; nome: string; preco: number }>("planos", "id, nome, preco"),
     ler<{ id: string; nome: string; ordem: number; ativo: boolean }>("barbeiros", "id, nome, ordem, ativo"),
     ler<{ id: string; nome: string }>("servicos", "id, nome"),
-    // ponytail: 14 dias à frente ficam longe das 1000 linhas; agenda cheia além disso deixa o envio para depois
+    // ponytail: horários só dos próximos 14 dias; com a agenda lotada além disso, o texto espera
     carregarOcupacao(db, barbearia.id, hoje, addDias(hoje, 13)),
   ]);
   for (const m of marcacoes) m.inicio = doBanco(m.inicio);
@@ -193,6 +182,7 @@ export async function enviarModelo(
     em: string;
   },
 ): Promise<void> {
+  if (SOBRA.test(p.texto)) throw new Error("A mensagem tem campo sem preencher.");
   const { whatsapp } = dados(
     await db.from("clientes").select("whatsapp").eq("barbearia_id", p.barbeariaId).eq("id", p.clienteId).single(),
   )!;
@@ -378,6 +368,11 @@ export async function rodarAutomacoes(
       await fechar(s, aoEvento(s.estado, "pediu_parar"));
       continue;
     }
+    // virou assinante no meio da sequência: não recebe mais o "volta", nem o mimo
+    if (a.tipo === "sumido" && (a.config.naoChamarAssinantes ?? true) && assinantes.has(cliente.id)) {
+      await fechar(s, "encerrada");
+      continue;
+    }
 
     const marcacao = a.tipo === "lembrete" ? marcacoes.get(s.referencia_id!) : undefined;
     if (a.tipo === "lembrete" && (!marcacao || marcacao.status !== "marcado" || marcacao.inicio <= agora || !cliente.lembretes)) {
@@ -385,7 +380,30 @@ export async function rodarAutomacoes(
       continue;
     }
 
+    const montar = (numero: number): Rascunho => {
+      const passo = a.passos[numero - 1];
+      const mimo = "mimo" in passo ? passo.mimo : null;
+      // presente com validade configurada vale desde o começo da sequência; os outros, 15 dias desde o envio
+      const validade = a.config.validadeDias ? addDias(s.iniciada_em, a.config.validadeDias) : addDias(hoje, 15);
+      const texto = preencher(passo.modelo, {
+        ...montarCampos(base, barbearia, cliente, agora),
+        ...(marcacao && camposDoAgendamento(base, marcacao)),
+        ...(mimo && { mimo }),
+        validade: ddmm(validade),
+        ...(a.config.comoPagar && { como_pagar: a.config.comoPagar }),
+      });
+      return { passo: numero, texto, mimo, editada: false, programadoPara: null };
+    };
+    // o que o dono não editou é refeito na hora: o guardado pode trazer horários que já passaram
+    const atual = (r: Rascunho) => (r.editada || !a.passos[r.passo - 1] ? r : montar(r.passo));
+
     const enviar = async (r: Rascunho) => {
+      // campo sem valor (agenda lotada, configuração faltando) não vai para o cliente: fica para revisar
+      if (SOBRA.test(r.texto)) {
+        await gravar(s, { rascunho: { ...r, programadoPara: null } });
+        total.paraRevisar++;
+        return;
+      }
       await enviarModelo(db, {
         barbeariaId,
         sequenciaId: s.id,
@@ -401,7 +419,7 @@ export async function rodarAutomacoes(
 
     const rascunho = s.rascunho;
     if (rascunho?.programadoPara) {
-      if (rascunho.programadoPara <= agora) await enviar(rascunho);
+      if (rascunho.programadoPara <= agora) await enviar(atual(rascunho));
       continue;
     }
 
@@ -419,30 +437,10 @@ export async function rodarAutomacoes(
       numero = acao?.acao === "enviar" ? acao.passo : null;
     }
     if (numero === null || a.modo === "manual") continue;
-    // rascunho desse passo já existe: no automático sai como está (pode ter sido editado), no semi espera o dono
-    if (rascunho?.passo === numero) {
-      if (a.modo === "automatico") await enviar(rascunho);
-      continue;
-    }
-
-    const passo = a.passos[numero - 1];
-    const mimo = "mimo" in passo ? passo.mimo : null;
-    // presente com validade configurada vale desde o começo da sequência; os outros, 15 dias desde o envio
-    const validade = a.config.validadeDias ? addDias(s.iniciada_em, a.config.validadeDias) : addDias(hoje, 15);
-    const texto = preencher(passo.modelo, {
-      ...montarCampos(base, barbearia, cliente, agora),
-      ...(marcacao && camposDoAgendamento(base, marcacao)),
-      ...(mimo && { mimo }),
-      validade: ddmm(validade),
-      ...(a.config.comoPagar && { como_pagar: a.config.comoPagar }),
-    });
-    // agenda do barbeiro lotada: não manda "{horario_1}" para o cliente, tenta no próximo dia
-    if (/\{horario_[12]\}/.test(texto)) continue;
-
-    const novo = { passo: numero, texto, mimo, editada: false, programadoPara: null };
-    if (a.modo === "automatico") await enviar(novo);
-    else {
-      await gravar(s, { rascunho: novo });
+    const guardado = rascunho?.passo === numero ? rascunho : null;
+    if (a.modo === "automatico") await enviar(guardado ? atual(guardado) : montar(numero));
+    else if (!guardado) {
+      await gravar(s, { rascunho: montar(numero) });
       total.paraRevisar++;
     }
   }

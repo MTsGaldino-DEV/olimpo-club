@@ -6,8 +6,9 @@ import { after, test } from "node:test";
 import { AUTOMACOES } from "../../lib/demo/barbearias.ts";
 import { addDias } from "../../lib/horarios.ts";
 import { doBanco, hojeDemo, paraBanco } from "../../lib/relogio.ts";
-import { camposDoCliente, rodarAutomacoes } from "../../lib/servidor/automacoes.ts";
-import { carregarBarbearia } from "../../lib/servidor/carregar.ts";
+import { remarcar } from "../../lib/servidor/agendar.ts";
+import { camposDoCliente, enviarModelo, rodarAutomacoes } from "../../lib/servidor/automacoes.ts";
+import { carregarBarbearia, carregarOcupacao } from "../../lib/servidor/carregar.ts";
 import { simularProximoDia } from "../../lib/servidor/demo.ts";
 import { pagarAssinatura } from "../../lib/servidor/painel-assinantes.ts";
 import type { TipoAutomacao } from "../../lib/tipos.ts";
@@ -308,4 +309,133 @@ test("histórico com mais de 1000 linhas não é cortado: quem veio há pouco n�
   await gravar("agendamentos", recente);
   assert.deepEqual(await rodarAutomacoes(db, loja.barbeariaId), NADA);
   assert.deepEqual(await sequencias(loja), []);
+});
+
+async function assinar(loja: Loja, clienteId: string) {
+  const plano = await gravar("planos", {
+    barbearia_id: loja.barbeariaId, nome: "Clube", preco: 100, tipo: "livre", servico_ids: [loja.servicoIds.corte],
+  });
+  await gravar("assinaturas", {
+    barbearia_id: loja.barbeariaId, cliente_id: clienteId, plano_id: plano, inicio: hoje, vence_em: dia(400),
+  });
+}
+
+test("quem vira assinante no meio da sequência de sumido para de receber", async () => {
+  const loja = await novaLoja();
+  const automacaoId = await automacao(loja, "sumido");
+  const id = await sumido(loja);
+  await rodarAutomacoes(db, loja.barbeariaId);
+  await assinar(loja, id);
+
+  // com a opção desligada, segue normalmente
+  const config = AUTOMACOES.find((a) => a.tipo === "sumido")!.config;
+  await mudar("automacoes", automacaoId, { config: { ...config, naoChamarAssinantes: false } });
+  await avancar(loja, 3);
+  assert.equal((await mensagens(loja)).length, 2);
+
+  await mudar("automacoes", automacaoId, { config });
+  assert.deepEqual(await rodarAutomacoes(db, loja.barbeariaId), { ...NADA, encerradas: 1 });
+  await avancar(loja, 7);
+  assert.equal((await mensagens(loja)).length, 2);
+  const [seq] = await sequencias(loja);
+  assert.deepEqual([seq.estado, seq.encerrada_em, seq.rascunho], ["encerrada", dia(3), null]);
+});
+
+test("remarcar renova os lembretes: o horário novo recebe os dois de novo", async () => {
+  const loja = await novaLoja();
+  await mudar("barbearias", loja.barbeariaId, {
+    expediente: Object.fromEntries([0, 1, 2, 3, 4, 5, 6].map((d) => [d, [0, 1440]])),
+  });
+  await automacao(loja, "lembrete");
+  const id = await cliente(loja);
+  const ag = await gravar("agendamentos", agendamento(loja, id, daquiA(20)));
+  await rodarAutomacoes(db, loja.barbeariaId);
+  const [primeira] = await sequencias(loja);
+
+  /** Horário da grade (de 30 em 30 min) a partir de daqui a `horas`, em texto local. */
+  const naGrade = (horas: number) =>
+    doBanco(new Date(Math.ceil((Date.now() + horas * 3600_000) / 1_800_000) * 1_800_000).toISOString());
+  const mudarHorario = async (horas: number) => {
+    const r = await remarcar(db, { barbeariaId: loja.barbeariaId, agendamentoId: ag, inicio: naGrade(horas) });
+    assert.ok(r.ok, JSON.stringify(r));
+  };
+
+  await mudarHorario(22);
+  assert.deepEqual(await rodarAutomacoes(db, loja.barbeariaId), { ...NADA, enviadas: 1 });
+  let todas = await sequencias(loja);
+  assert.equal(todas.length, 2);
+  const antiga = todas.find((s) => s.id === primeira.id)!;
+  assert.deepEqual([antiga.estado, antiga.encerrada_em, antiga.passo_feito], ["encerrada", hoje, 1]);
+
+  // respondeu ao lembrete e remarcou: a resposta fica registrada e o horário novo é lembrado
+  const segunda = todas.find((s) => s.id !== primeira.id)!;
+  await mudar("sequencias", segunda.id, { estado: "respondeu" });
+  await mudarHorario(1);
+  assert.deepEqual(await rodarAutomacoes(db, loja.barbeariaId), { ...NADA, enviadas: 1 });
+  todas = await sequencias(loja);
+  assert.equal(todas.find((s) => s.id === segunda.id)!.estado, "respondeu");
+  assert.deepEqual((await mensagens(loja)).map((m) => m.passo).sort(), [1, 1, 2]);
+});
+
+test("rascunho não editado é refeito na hora de enviar", async () => {
+  const loja = await novaLoja();
+  const automacaoId = await automacao(loja, "sumido", { modo: "semi" });
+  const um = await sumido(loja);
+  const outro = await sumido(loja, { hora: "11:00" });
+  await rodarAutomacoes(db, loja.barbeariaId);
+  const velho = async (clienteId: string, programadoPara: string | null) => {
+    const [s] = await sequencias(loja, clienteId);
+    await mudar("sequencias", s.id, { rascunho: { ...s.rascunho, texto: "horário velho", programadoPara } });
+  };
+  // um agendado pelo dono, o outro esperando quando o modo passa para automático
+  await velho(um, `${hoje}T00:00`);
+  await velho(outro, null);
+  assert.deepEqual(await rodarAutomacoes(db, loja.barbeariaId), { ...NADA, enviadas: 1 });
+  await mudar("automacoes", automacaoId, { modo: "automatico" });
+  assert.deepEqual(await rodarAutomacoes(db, loja.barbeariaId), { ...NADA, enviadas: 1 });
+  const msgs = await mensagens(loja);
+  assert.equal(msgs.length, 2);
+  assert.ok(msgs.every((m) => m.texto.startsWith("E aí, Fulano!")), msgs.map((m) => m.texto).join(" | "));
+});
+
+test("texto com {campo} sobrando não sai: fica para revisar", async () => {
+  const loja = await novaLoja();
+  await automacao(loja, "sumido", { passos: [{ nome: "Saudade", aposDias: 0, modelo: "Oi {nome}, use {cupom}", mimo: null }] });
+  const id = await sumido(loja);
+
+  for (let i = 0; i < 2; i++)
+    assert.deepEqual(await rodarAutomacoes(db, loja.barbeariaId), { ...NADA, paraRevisar: 1 });
+  assert.deepEqual(await mensagens(loja), []);
+  let [seq] = await sequencias(loja);
+  assert.deepEqual([seq.passo_feito, seq.rascunho.texto, seq.rascunho.programadoPara], [0, "Oi Fulano, use {cupom}", null]);
+
+  // nem o que o dono editou e agendou: volta para a revisão
+  const editado = { ...seq.rascunho, texto: "Oi {nome}", editada: true, programadoPara: `${hoje}T00:00` };
+  await mudar("sequencias", seq.id, { rascunho: editado });
+  assert.deepEqual(await rodarAutomacoes(db, loja.barbeariaId), { ...NADA, paraRevisar: 1 });
+  [seq] = await sequencias(loja);
+  assert.deepEqual([seq.rascunho.texto, seq.rascunho.programadoPara], ["Oi {nome}", null]);
+
+  await assert.rejects(
+    enviarModelo(db, {
+      barbeariaId: loja.barbeariaId, sequenciaId: seq.id, clienteId: id,
+      passo: 1, texto: "Oi {nome}", mimo: null, editada: true, em: `${hoje}T10:00`,
+    }),
+  );
+  assert.deepEqual(await mensagens(loja), []);
+});
+
+test("ocupação com mais de 1000 linhas não perde bloqueio: horário tomado não é oferecido", async () => {
+  const loja = await novaLoja();
+  const bloqueio = (barbeiro: number) => ({
+    barbearia_id: loja.barbeariaId,
+    barbeiro_id: loja.barbeiroIds[barbeiro],
+    inicio: paraBanco(`${dia(1)}T10:00`),
+    fim: paraBanco(`${dia(1)}T11:00`),
+  });
+  assert.equal((await db.from("bloqueios").insert(Array.from({ length: 1000 }, () => bloqueio(1)))).error, null);
+  await gravar("bloqueios", bloqueio(0)); // o 1001º: depois do corte
+  const ocupados = await carregarOcupacao(db, loja.barbeariaId, hoje, dia(13));
+  assert.equal(ocupados.length, 1001);
+  assert.ok(ocupados.some((o) => o.barbeiroId === loja.barbeiroIds[0]));
 });

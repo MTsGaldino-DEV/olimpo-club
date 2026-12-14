@@ -16,6 +16,19 @@ export function dados<T>(r: Resposta<T>): T | null {
 /** Só para buscar uma linha por id vindo de fora: id malformado (22P02) conta como "não achou". */
 export const achado = <T>(r: Resposta<T>): T | null => (r.error?.code === "22P02" ? null : dados(r));
 
+/**
+ * Todas as linhas: o PostgREST corta cada resposta (1000) sem avisar. `consulta` monta a busca do zero a
+ * cada página e precisa de ordem estável.
+ */
+export async function todas<T>(consulta: () => { range(de: number, ate: number): PromiseLike<Resposta<unknown>> }): Promise<T[]> {
+  const linhas: T[] = [];
+  for (;;) {
+    const pagina = dados(await consulta().range(linhas.length, linhas.length + 999)) as T[] | null;
+    if (!pagina?.length) return linhas;
+    linhas.push(...pagina);
+  }
+}
+
 export type BarbeariaDados = {
   id: string;
   slug: string;
@@ -85,24 +98,28 @@ export async function carregarOcupacao(
   ate: string,
   ignorarId?: string,
 ): Promise<Ocupado[]> {
-  // ponytail: o PostgREST corta em 1000 linhas; paginar se um intervalo longo passar disso.
+  // paginado: linha cortada seria horário tomado oferecido como livre
   const noIntervalo = (tabela: string) =>
     db
       .from(tabela)
       .select("id, barbeiro_id, inicio, fim")
       .eq("barbearia_id", barbeariaId)
       .lt("inicio", paraBanco(`${addDias(ate, 1)}T00:00`))
-      .gt("fim", paraBanco(`${de}T00:00`));
-  let marcados = noIntervalo("agendamentos").neq("status", "cancelado");
-  if (ignorarId) marcados = marcados.neq("id", ignorarId);
+      .gt("fim", paraBanco(`${de}T00:00`))
+      .order("id");
+  const marcados = () => {
+    const q = noIntervalo("agendamentos").neq("status", "cancelado");
+    return ignorarId ? q.neq("id", ignorarId) : q;
+  };
+  type Linha = { barbeiro_id: string | null; inicio: string; fim: string };
   const [agendamentos, bloqueios, barbeiros] = await Promise.all([
-    marcados,
-    noIntervalo("bloqueios"),
+    todas<Linha>(marcados),
+    todas<Linha>(() => noIntervalo("bloqueios")),
     db.from("barbeiros").select("id").eq("barbearia_id", barbeariaId).eq("ativo", true),
   ]);
   const todos = (dados(barbeiros) ?? []).map((b) => b.id as string);
-  return [...(dados(agendamentos) ?? []), ...(dados(bloqueios) ?? [])].flatMap((l) =>
-    (l.barbeiro_id ? [l.barbeiro_id as string] : todos).flatMap((id) =>
+  return [...agendamentos, ...bloqueios].flatMap((l) =>
+    (l.barbeiro_id ? [l.barbeiro_id] : todos).flatMap((id) =>
       porDia(id, doBanco(l.inicio), doBanco(l.fim), de, ate),
     ),
   );

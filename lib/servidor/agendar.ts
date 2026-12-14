@@ -207,6 +207,27 @@ async function fecharSequencias(db: SupabaseClient, barbeariaId: string, cliente
 }
 
 /**
+ * Horário remarcado: a sequência de lembrete deixa de apontar para ele, e o motor cria outra para a data nova.
+ * O horário já está gravado: falha aqui só vai para o log.
+ */
+async function soltarLembrete(db: SupabaseClient, barbeariaId: string, agendamentoId: string, hoje: string) {
+  const fechada = await db
+    .from("sequencias")
+    .update({ estado: "encerrada", encerrada_em: hoje, rascunho: null })
+    .eq("barbearia_id", barbeariaId)
+    .eq("referencia_id", agendamentoId)
+    .eq("estado", "na_sequencia");
+  if (fechada.error) return console.error("soltarLembrete:", fechada.error.message);
+  // quem respondeu ou parou mantém o estado, só perde o vínculo
+  const solta = await db
+    .from("sequencias")
+    .update({ referencia_id: null })
+    .eq("barbearia_id", barbeariaId)
+    .eq("referencia_id", agendamentoId);
+  if (solta.error) console.error("soltarLembrete:", solta.error.message);
+}
+
+/**
  * Agendamento `marcado` desta barbearia. Com `whatsapp` (pedido do próprio cliente), precisa ser dele
  * e ainda não ter começado.
  */
@@ -286,6 +307,7 @@ export async function remarcar(
   );
   if (!gravado) return OCUPADO;
   if (gravado.data!.length === 0) return invalido(NAO_ENCONTRADO);
+  await soltarLembrete(db, barbearia.id, ag.id, agora.slice(0, 10));
   return {
     ok: true,
     agendamento: {
