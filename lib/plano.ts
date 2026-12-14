@@ -1,0 +1,46 @@
+import { addMeses } from "./relogio.ts";
+import type { Assinatura, Plano, Servico } from "./tipos.ts";
+
+/** Início do ciclo mensal em curso: o maior `addMeses(inicio, k)` (k >= 0) que não passa de `hoje`. */
+export function cicloInicio(assinaturaInicio: string, hoje: string): string {
+  const meses = (d: string) => Number(d.slice(0, 4)) * 12 + Number(d.slice(5, 7));
+  let k = Math.max(0, meses(hoje) - meses(assinaturaInicio));
+  while (k > 0 && addMeses(assinaturaInicio, k) > hoje) k--;
+  return addMeses(assinaturaInicio, k);
+}
+
+type Item = { servicoId: string; preco: number; incluso: boolean };
+
+export function aplicarPlano(e: {
+  selecionados: string[];
+  servicos: Servico[];
+  plano: Plano | null;
+  assinatura: Assinatura | null;
+  usadosNoCiclo: number;
+  hoje: string;
+}): { itens: Item[]; total: number; usaPlano: boolean; aviso: string | null; uso: string | null } {
+  const achar = (id: string) => e.servicos.find((s) => s.id === id);
+  const normal = (aviso: string | null) => {
+    const itens = e.selecionados.map((id) => ({ servicoId: id, preco: achar(id)?.preco ?? 0, incluso: false }));
+    return { itens, total: itens.reduce((t, i) => t + i.preco, 0), usaPlano: false, aviso, uso: null };
+  };
+
+  const { plano, assinatura } = e;
+  if (!plano || !assinatura || assinatura.situacao === "cancelada") return normal(null);
+  if (e.hoje > assinatura.venceEm) return normal("Plano vencido, fale com a barbearia");
+  if (plano.tipo === "cortes" && plano.cortesMes !== null && e.usadosNoCiclo >= plano.cortesMes)
+    return normal(`Seu plano já usou ${e.usadosNoCiclo} de ${plano.cortesMes}`);
+
+  const itens: Item[] = [];
+  for (const id of e.selecionados) {
+    const s = achar(id);
+    const partes = s?.itens?.some((i) => plano.servicoIds.includes(i)) ? s.itens : [id];
+    for (const p of partes) {
+      const incluso = plano.servicoIds.includes(p);
+      itens.push({ servicoId: p, preco: incluso ? 0 : (achar(p)?.preco ?? 0), incluso });
+    }
+  }
+  const usaPlano = itens.some((i) => i.incluso);
+  const uso = !usaPlano ? null : plano.tipo === "livre" ? "incluso" : `${e.usadosNoCiclo + 1} de ${plano.cortesMes}`;
+  return { itens, total: itens.reduce((t, i) => t + i.preco, 0), usaPlano, aviso: null, uso };
+}
