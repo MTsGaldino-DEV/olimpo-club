@@ -94,6 +94,7 @@ test("plano: recusa valor inválido, combo e id de outra barbearia, sem gravar",
     { ...bom, nome: 1 },
     { ...bom, preco: 0 },
     { ...bom, preco: -1 },
+    { ...bom, preco: 0.001 }, // numeric(8,2) gravaria 0,00
     { ...bom, preco: "120" },
     { ...bom, preco: NaN },
     { ...bom, preco: 1e9 },

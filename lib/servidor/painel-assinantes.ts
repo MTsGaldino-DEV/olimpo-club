@@ -36,7 +36,7 @@ const ASSINATURA_SUMIU = "Assinatura ativa não encontrada.";
 export async function gravarPlano(db: SupabaseClient, barbeariaId: string, pedido: unknown): Promise<Resposta> {
   const { id, nome, preco, tipo, cortesMes, servicoIds } = objeto(pedido);
   if (typeof nome !== "string" || !nome.trim() || nome.trim().length > 60) return recusa("O nome vai de 1 a 60 caracteres.");
-  if (typeof preco !== "number" || !(preco > 0 && preco <= 99999)) return recusa("Preço inválido.");
+  if (typeof preco !== "number" || !(preco >= 0.01 && preco <= 99999)) return recusa("Preço inválido.");
   if (tipo !== "cortes" && tipo !== "livre") return recusa("Tipo de plano inválido.");
   const porCortes = tipo === "cortes";
   if (porCortes && !(typeof cortesMes === "number" && Number.isInteger(cortesMes) && cortesMes >= 1 && cortesMes <= 31))

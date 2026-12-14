@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { aplicarPlano, cicloInicio, detalheDoPlano } from "./plano.ts";
+import { aplicarPlano, cicloInicio, detalheDoPlano, usosNoCiclo } from "./plano.ts";
 import { S } from "./teste-dados.ts";
 import type { Plano, Assinatura } from "./tipos.ts";
 
@@ -60,4 +60,9 @@ test("detalheDoPlano: o que o plano cobre e o que se paga", () => {
   assert.equal(texto(["corte", "pezinho", "barba"], livre, 9), "Corte incluso. Você paga só o pezinho e a barba.");
   assert.equal(texto(["corte", "barba"], { ...livre, servicoIds: ["corte", "barba"] }, 0), "Corte e Barba inclusos. Nada a pagar.");
   assert.equal(texto(["barba"], mensal, 1), "Não cobre os serviços escolhidos.");
+});
+
+test("uso do ciclo: atendimento de antes do início da assinatura não conta", () => {
+  const dias = ["2026-11-20", "2026-12-01", "2026-12-13", "2026-12-14", "2027-01-13", "2027-01-14"];
+  assert.equal(usosNoCiclo("2026-12-14", dias, "2026-12-14"), 2);
 });
