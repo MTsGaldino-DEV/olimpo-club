@@ -50,3 +50,8 @@ test("pedido para parar: os jeitos comuns de pedir", () => {
   for (const t of ["vou sair às 18h, tem horário?", "pode parar na porta?", "obrigado", "me manda mais um horário"])
     assert.equal(pediuParar(t), false, t);
 });
+test("pedido para parar: \"mais tarde\" e \"mais cedo\" são sobre o horário", () => {
+  for (const t of ["não me manda mais tarde, pode ser 10h?", "não me manda mais cedo, saio às 11h", "nao me envie mais tarde que 18h"])
+    assert.equal(pediuParar(t), false, t);
+  for (const t of ["não me manda mais", "não me mande mais. Mais tarde eu vejo", "não me manda mais nada"]) assert.equal(pediuParar(t), true, t);
+});

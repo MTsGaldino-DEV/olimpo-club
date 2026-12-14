@@ -17,7 +17,7 @@ export const CAMPOS: Record<TipoAutomacao, string[]> = {
 const SO_ISSO = /^(?:sair|pare|parar|stop|pode parar|nao quero mais)$/;
 // frase explícita vale em qualquer lugar do texto
 const PEDIDO =
-  /\b(?:nao quero (?:mais )?receber|nao quero mais (?:(?:essas?|estas?) )?mensage(?:m|ns)|(?:para|pare|parem|parar) de (?:me )?(?:mandar|enviar|receber)|nao me (?:mande|manda|mandem|envie|envia|enviem) mais|sair da lista)\b/;
+  /\b(?:nao quero (?:mais )?receber|nao quero mais (?:(?:essas?|estas?) )?mensage(?:m|ns)|(?:para|pare|parem|parar) de (?:me )?(?:mandar|enviar|receber)|nao me (?:mande|manda|mandem|envie|envia|enviem) mais(?! (?:tarde|cedo)\b)|sair da lista)\b/;
 
 /** Ignora acento, maiúscula, pontuação, "por favor" e "obrigado". */
 export function pediuParar(texto: string): boolean {
