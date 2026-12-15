@@ -28,6 +28,10 @@ const OCUPADO: Resultado = { ok: false, erro: "ocupado", mensagem: "Esse horári
 const NAO_ENCONTRADO = "Agendamento não encontrado.";
 const LIMITE = "Você já tem 3 horários marcados. Cancele um ou fale com a barbearia.";
 
+/** Resposta para quem não é o aparelho do cadastro: preço de tabela e nada do plano. O gravado não muda. */
+export const semPlano = (agendamento: Extract<Resultado, { ok: true }>["agendamento"], tabela: number) =>
+  ({ ...agendamento, total: tabela, aviso: null, uso: null, conferir: true });
+
 const inicioValido = (inicio: string) => /^.{10}T([01]\d|2[0-3]):[0-5]\d$/.test(inicio) && diaValido(inicio.slice(0, 10));
 
 /** `noMinuto`: aceita o minuto atual (encaixe de quem já está no balcão). */
@@ -55,22 +59,31 @@ function barbeirosLivres(
 
 const fimNoBanco = (inicio: string, min: number) => new Date(Date.parse(paraBanco(inicio)) + min * 60_000).toISOString();
 
-/** Grava no primeiro barbeiro que o banco aceitar (23P01: tomado entre a leitura e a escrita). Null: nenhum. */
+/**
+ * Grava no primeiro barbeiro que o banco aceitar (23P01: tomado entre a leitura e a escrita). Null: nenhum.
+ * `data` nulo: o banco recusou pelo limite de horários do cliente.
+ */
 async function gravarNoPrimeiroLivre<T>(
   livres: string[],
   gravar: (barbeiroId: string) => PromiseLike<{ data: T; error: { code?: string; message: string } | null }>,
-): Promise<{ barbeiroId: string; data: T } | null> {
+): Promise<{ barbeiroId: string; data: T | null } | null> {
   for (const barbeiroId of livres) {
     let r = await gravar(barbeiroId);
     // 40P01: inserts simultâneos se esperando na restrição de exclusão; repetir dá a resposta definitiva
     for (let i = 0; i < 3 && r.error?.code === "40P01"; i++) r = await gravar(barbeiroId);
     if (!r.error) return { barbeiroId, data: r.data };
+    if (r.error.code === "OC001") return { barbeiroId, data: null }; // gatilho `limite_de_horarios`
     if (r.error.code !== "23P01") throw new Error(`gravar agendamento: ${r.error.message}`);
   }
   return null;
 }
 
-export async function agendar(db: SupabaseClient, p: PedidoAgendamento): Promise<Resultado> {
+/** `aoCriarCadastro`: só é chamado quando foi este pedido que inseriu o cliente, mesmo que o horário não entre. */
+export async function agendar(
+  db: SupabaseClient,
+  p: PedidoAgendamento,
+  aoCriarCadastro?: (clienteId: string) => void,
+): Promise<Resultado> {
   if (!inicioValido(p.inicio)) return invalido("Horário inválido.");
   const barbearia = await carregarBarbearia(db, { id: p.barbeariaId });
   if (!barbearia) return invalido("Barbearia não encontrada.");
@@ -139,34 +152,22 @@ export async function agendar(db: SupabaseClient, p: PedidoAgendamento): Promise
   }
 
   if (!clienteId) {
-    // ignoreDuplicates: dois pedidos simultâneos do mesmo número novo não estouram a chave única
-    dados(
+    // ignoreDuplicates: dois pedidos simultâneos do mesmo número novo não estouram a chave única,
+    // e só o que inseriu recebe a linha de volta
+    const criado = dados(
       await db
         .from("clientes")
         .upsert(
           { barbearia_id: barbearia.id, whatsapp: numero, ...novos, criado_em: paraBanco(agora) },
           { onConflict: "barbearia_id,whatsapp", ignoreDuplicates: true },
-        ),
-    );
-    clienteId = (await acharCliente(db, barbearia.id, numero))!.id;
+        )
+        .select("id"),
+    )?.[0]?.id;
+    if (criado) aoCriarCadastro?.(criado);
+    clienteId = criado ?? (await acharCliente(db, barbearia.id, numero))!.id;
   } else if (Object.keys(novos).length > 0) {
     dados(await db.from("clientes").update(novos).eq("barbearia_id", barbearia.id).eq("id", clienteId));
   }
-
-  // Barbearia real: a área pública deixa cada número com no máximo 3 horários futuros.
-  const limitado = p.origem === "cliente" && !barbearia.demo;
-  const futuros = async () => {
-    const r = await db
-      .from("agendamentos")
-      .select("id", { count: "exact", head: true })
-      .eq("barbearia_id", barbearia.id)
-      .eq("cliente_id", clienteId)
-      .eq("status", "marcado")
-      .gt("inicio", paraBanco(agora));
-    dados(r);
-    return r.count!;
-  };
-  if (limitado && (await futuros()) >= 3) return invalido(LIMITE);
 
   // ponytail: dois pedidos simultâneos do mesmo assinante podem usar o último corte duas vezes; travar no banco se importar.
   const assinante = await planoDoCliente(db, barbearia.id, clienteId!, dia);
@@ -191,12 +192,8 @@ export async function agendar(db: SupabaseClient, p: PedidoAgendamento): Promise
       .single(),
   );
   if (!gravado) return OCUPADO;
-  const id: string = gravado.data!.id;
-  // pedidos simultâneos passam juntos pela contagem de cima: quem contar por último desfaz o seu
-  if (limitado && (await futuros()) > 3) {
-    dados(await db.from("agendamentos").delete().eq("barbearia_id", barbearia.id).eq("id", id));
-    return invalido(LIMITE);
-  }
+  if (!gravado.data) return invalido(LIMITE);
+  const id: string = gravado.data.id;
 
   await fecharSequencias(db, barbearia.id, clienteId!, id, hoje);
   return {

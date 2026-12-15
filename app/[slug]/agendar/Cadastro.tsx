@@ -3,17 +3,17 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { brl } from "@/lib/horarios";
-import { aplicarPlano, detalheDoPlano } from "@/lib/plano";
+import { aplicarPlano, CONFERIR_PLANO, detalheDoPlano } from "@/lib/plano";
 import { diaCurto, mascaraWhatsapp, whatsappCompleto } from "@/lib/rotulos";
 import type { Resultado } from "@/lib/servidor/agendar";
 import type { Assinatura, Plano, Servico } from "@/lib/tipos";
 import { Titulo } from "./Titulo";
 
 export type DadosCliente = { whatsapp: string; nome: string; nascimento: string; lembretes: boolean };
-export type Marcado = Extract<Resultado, { ok: true }>["agendamento"];
+export type Marcado = Extract<Resultado, { ok: true }>["agendamento"] & { conferir?: boolean };
 
 type Consulta =
-  | { conhecido: false }
+  | { conhecido: false; conferir?: boolean }
   | { conhecido: true; nome: string; temNascimento: boolean; plano: Plano | null; assinatura: Assinatura | null; usadosNoCiclo: number };
 
 const SEM_PLANO = { plano: null, assinatura: null, usadosNoCiclo: 0 };
@@ -169,6 +169,7 @@ export function Cadastro({
 
         <div aria-live="polite">
           {consulta?.conhecido && <p className="mt-1.5 text-[11px] text-ok">✓ Bem-vindo de volta, {consulta.nome}</p>}
+          {consulta?.conhecido === false && consulta.conferir && <p className="mt-1.5 text-[11px] text-mute">{CONFERIR_PLANO}</p>}
           {consulta?.conhecido && consulta.plano && (
             <p
               className={`mt-2.5 rounded-xl border px-3 py-2.5 text-xs ${preco.aviso ? "border-accent/40 bg-accent/10" : "border-ok/35 bg-ok/10"}`}

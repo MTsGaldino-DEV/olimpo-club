@@ -1,5 +1,5 @@
 // Rota pública: responde a quem digitar um número. Só o primeiro nome e o que a tela precisa para o preço.
-// Barbearia real: só ao aparelho que criou o cadastro; aos outros, como número desconhecido.
+// Barbearia real: só ao aparelho que criou o cadastro; aos outros, como número desconhecido, com `conferir`.
 import { idsDoAparelho } from "@/lib/aparelho";
 import { diaValido, limparWhatsapp } from "@/lib/horarios";
 import { acharCliente, cadastroDoAparelho, carregarBarbearia, planoDoCliente } from "@/lib/servidor/carregar";
@@ -20,7 +20,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ slug
   const liberado =
     barbearia.demo || (await cadastroDoAparelho(db, barbearia.id, numero, idsDoAparelho(request, barbearia)));
   const cliente = liberado ? await acharCliente(db, barbearia.id, numero) : null;
-  if (!cliente) return Response.json({ conhecido: false });
+  if (!cliente) return Response.json({ conhecido: false, ...(!barbearia.demo && { conferir: true }) });
 
   const { plano, assinatura, usadosNoCiclo } = await planoDoCliente(db, barbearia.id, cliente.id, dia);
   return Response.json({

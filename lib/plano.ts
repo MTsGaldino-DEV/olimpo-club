@@ -13,6 +13,9 @@ export function cicloInicio(assinaturaInicio: string, hoje: string): string {
 export const usosNoCiclo = (assinaturaInicio: string, dias: string[], ciclo: string) =>
   dias.filter((d) => d >= ciclo && cicloInicio(assinaturaInicio, d) === ciclo).length;
 
+/** Área pública de barbearia real, para quem não é o aparelho do cadastro. Igual para todos: não revela plano. */
+export const CONFERIR_PLANO = "Se você tem plano, o desconto é conferido na barbearia.";
+
 type Item = { servicoId: string; preco: number; incluso: boolean };
 
 export function aplicarPlano(e: {

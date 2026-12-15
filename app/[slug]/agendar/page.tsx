@@ -64,7 +64,9 @@ export default async function Agendar({
           barbeiroId: alvo.barbeiroId,
           servicos: alvo.servicos.join(" + "),
           min: alvo.min,
-          total: alvo.total,
+          // a página não recebe o cookie: em barbearia real começa na tabela e a tela confere o preço do aparelho
+          total: b.demo ? alvo.total : alvo.tabela,
+          conferir: !b.demo,
         }
       }
     />

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { brl } from "@/lib/horarios";
 import { ics } from "@/lib/ics";
+import { CONFERIR_PLANO } from "@/lib/plano";
 import { diaCurto } from "@/lib/rotulos";
 import type { Marcado } from "./Cadastro";
 import { Titulo } from "./Titulo";
@@ -21,8 +22,9 @@ export function Confirmado({
   whatsapp: string;
   lembretes: boolean;
 }) {
-  const { id, inicio, min, total, aviso, uso } = agendamento;
-  const plano = aviso ?? (uso === "incluso" ? "Incluso no seu plano." : uso && `Plano: ${uso} usados neste ciclo.`);
+  const { id, inicio, min, total, aviso, uso, conferir } = agendamento;
+  const doPlano = aviso ?? (uso === "incluso" ? "Incluso no seu plano." : uso && `Plano: ${uso} usados neste ciclo.`);
+  const plano = conferir ? CONFERIR_PLANO : doPlano;
 
   function salvarNaAgenda() {
     const texto = ics({ id, inicio, min, titulo: `${servicos} · ${barbearia.nome}`, local: barbearia.local });

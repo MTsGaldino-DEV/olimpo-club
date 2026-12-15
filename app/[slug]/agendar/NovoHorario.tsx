@@ -1,7 +1,9 @@
 "use client";
 
 import { useRouter } from "next/navigation";
+import { useEffect, useState } from "react";
 import { brl } from "@/lib/horarios";
+import { CONFERIR_PLANO } from "@/lib/plano";
 import { diaCurto } from "@/lib/rotulos";
 import type { Marcado } from "./Cadastro";
 import { Titulo } from "./Titulo";
@@ -14,6 +16,8 @@ export type Remarcacao = {
   servicos: string;
   min: number;
   total: number;
+  /** `total` é o de tabela: o do aparelho vem de `GET /agendamentos`. */
+  conferir: boolean;
 };
 
 /** Último passo ao remarcar: o cliente já é conhecido e os serviços não mudam. */
@@ -45,6 +49,21 @@ export function NovoHorario({
   onOcupado: (mensagem: string) => void;
 }) {
   const router = useRouter();
+  const [preco, setPreco] = useState<{ total: number; conferir?: boolean }>(remarcar);
+  const { agendamentoId, whatsapp, conferir } = remarcar;
+
+  useEffect(() => {
+    if (!conferir) return;
+    const controle = new AbortController();
+    fetch(`/api/${slug}/agendamentos?w=${whatsapp}`, { signal: controle.signal })
+      .then(async (r) => (r.ok ? ((await r.json()) as { id: string; total: number; conferir?: boolean }[]) : []))
+      .then((horarios) => {
+        const este = horarios.find((h) => h.id === agendamentoId);
+        if (este) setPreco(este);
+      })
+      .catch(() => {}); // fica o preço de tabela
+    return () => controle.abort();
+  }, [slug, agendamentoId, whatsapp, conferir]);
 
   async function confirmar() {
     onEnviando(true);
@@ -73,9 +92,10 @@ export function NovoHorario({
         </p>
         <p className="flex justify-between gap-3">
           <span>{remarcar.servicos}</span>
-          <span className="shrink-0">{brl(remarcar.total)}</span>
+          <span className="shrink-0">{brl(preco.total)}</span>
         </p>
       </div>
+      {preco.conferir && <p className="mt-2 text-xs text-mute">{CONFERIR_PLANO}</p>}
       {recado && (
         <p role="alert" className="mt-3 text-xs text-accent">
           {recado}

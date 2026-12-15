@@ -295,6 +295,7 @@ const LIMITE = {
   corpo: { erro: "invalido", mensagem: "Você já tem 3 horários marcados. Cancele um ou fale com a barbearia." },
 };
 const W = "33998124471";
+const DESCONHECIDO = { status: 200, corpo: { conhecido: false, conferir: true } };
 const marcados = async (t: T) =>
   (await db.from("agendamentos").select("id").eq("barbearia_id", t.barbeariaId).eq("status", "marcado")).data!.length;
 
@@ -303,7 +304,8 @@ test("barbearia real: o cookie de quem marcou é httpOnly, do endereço da barbe
     const r = await enviar(t.slug, pedido(t));
     assert.equal(r.status, 201);
     const [valor, ...atributos] = r.gravado!.split("; ");
-    assert.ok(valor.startsWith(`oc_${t.slug}=${r.corpo.agendamento.id}.`), valor);
+    // o cadastro criado agora vem marcado com "c_", antes do horário
+    assert.match(valor, new RegExp(`^oc_${t.slug}=c_[0-9a-f-]{36}\\.${r.corpo.agendamento.id}\\.[\\w-]{43}$`));
     assert.deepEqual(atributos, [`Path=/api/${t.slug}`, "Max-Age=31536000", "HttpOnly", "SameSite=Lax"]);
   }));
 
@@ -360,14 +362,14 @@ test("barbearia real: marcar de novo acumula os ids, e o cookie de uma barbearia
 test("barbearia real: nome e plano só para o aparelho que criou o cadastro", () =>
   comLojaReal(async (t) => {
     const busca = `w=${W}&dia=${dia}`;
-    const desconhecido = { status: 200, corpo: { conhecido: false } };
     const dono = await marcar(t);
-    assert.deepEqual(await consultar(t.slug, busca), desconhecido);
+    assert.deepEqual(await consultar(t.slug, busca), DESCONHECIDO);
     assert.equal((await consultar(t.slug, busca, dono.cookie)).corpo.nome, "Lucas");
+    // número sem cadastro responde igual
+    assert.deepEqual(await consultar(t.slug, `w=33911110002&dia=${dia}`), DESCONHECIDO);
     // marcar com o número dos outros não dá o cadastro deles
-    await db.from("clientes").update({ criado_em: "2030-01-01T10:00:00-03:00" }).eq("barbearia_id", t.barbeariaId);
     const curioso = await marcar(t, { inicio: `${dia}T11:00`, nome: "Curioso" });
-    assert.deepEqual(await consultar(t.slug, busca, curioso.cookie), desconhecido);
+    assert.deepEqual(await consultar(t.slug, busca, curioso.cookie), DESCONHECIDO);
   }));
 
 test("barbearia real: marcar sem nome não revela se o número é cliente", () =>
@@ -418,8 +420,9 @@ test("barbearia real: pedidos simultâneos não passam do limite", () =>
         enviar(t.slug, pedido(t, { inicio: `${dia}T${h}` }), primeiro.cookie)),
     );
     for (const r of respostas) if (r.status !== 201) assert.deepEqual(r, LIMITE);
-    assert.ok((await marcados(t)) <= 3);
-    assert.equal(await marcados(t), 1 + respostas.filter((r) => r.status === 201).length);
+    // entram exatamente as duas vagas que sobravam: nem a mais, nem todos recusados
+    assert.equal(respostas.filter((r) => r.status === 201).length, 2);
+    assert.equal(await marcados(t), 3);
   }));
 
 test("demonstração: sem cookie, lista, cancela, mostra o nome e passa de 3 horários", () =>
@@ -434,4 +437,127 @@ test("demonstração: sem cookie, lista, cancela, mostra o nome e passa de 3 hor
     assert.equal((await listar(t.slug, `w=${W}`)).corpo.length, 4);
     assert.equal((await consultar(t.slug, `w=${W}&dia=${dia}`)).corpo.nome, "Lucas");
     assert.equal((await mudar(t.slug, ids[0], { w: W, acao: "cancelar" })).status, 200);
+  }));
+
+/** Toma o horário entre a leitura da agenda e o insert da rota: o 409 que chega com o cadastro já criado. */
+async function comHorarioTomadoNaGravacao<R>(t: T, inicio: string, fn: () => Promise<R>): Promise<R> {
+  const [outro] = await criarClientes(db, t.barbeariaId, ["33911110009"]);
+  const original = globalThis.fetch;
+  let tomado = false;
+  globalThis.fetch = async (url, init) => {
+    if (!tomado && init?.method === "POST" && String(url).includes("/rest/v1/agendamentos")) {
+      tomado = true;
+      await inserir(t, outro, inicio);
+    }
+    return original(url, init);
+  };
+  try {
+    return await fn();
+  } finally {
+    globalThis.fetch = original;
+  }
+}
+
+test("barbearia real: quem criou o cadastro num 409 continua reconhecido na segunda tentativa", () =>
+  comLojaReal(async (t) => {
+    const tomado = await comHorarioTomadoNaGravacao(t, `${dia}T10:00`, () => enviar(t.slug, pedido(t)));
+    assert.equal(tomado.status, 409);
+    const cookie = tomado.gravado?.split(";")[0];
+    assert.equal((await consultar(t.slug, `w=${W}&dia=${dia}`, cookie)).corpo.nome, "Lucas");
+    // a tela não manda o nome de quem já é conhecido
+    const de_novo = await marcar(t, { inicio: `${dia}T11:00`, nome: undefined }, cookie);
+    assert.equal((await consultar(t.slug, `w=${W}&dia=${dia}`, de_novo.cookie)).corpo.nome, "Lucas");
+  }));
+
+test("barbearia real: cadastro do painel no mesmo minuto da marcação não é reconhecido", () =>
+  comLojaReal(async (t) => {
+    const [eu] = await criarClientes(db, t.barbeariaId, [W]);
+    const m = await marcar(t);
+    const g = await db.from("agendamentos").select("criado_em").eq("id", m.id).single();
+    await db.from("clientes").update({ criado_em: g.data!.criado_em }).eq("id", eu);
+    assert.deepEqual(await consultar(t.slug, `w=${W}&dia=${dia}`, m.cookie), DESCONHECIDO);
+  }));
+
+test("barbearia real: depois de 21 marcações o aparelho ainda é o do cadastro", () =>
+  comLojaReal(async (t) => {
+    let cookie = "";
+    const ids: string[] = [];
+    for (let i = 0; i < 21; i++) {
+      const m = await marcar(t, {}, cookie);
+      cookie = m.cookie;
+      ids.push(m.id);
+      assert.equal((await mudar(t.slug, m.id, { w: W, acao: "cancelar" }, cookie)).status, 200);
+      // o cadastro e o primeiro horário ficam num minuto que os outros 20 não repetem
+      if (i === 0) {
+        const antigo = { criado_em: "2030-01-01T10:00:00-03:00" };
+        await db.from("clientes").update(antigo).eq("barbearia_id", t.barbeariaId);
+        await db.from("agendamentos").update(antigo).eq("id", m.id);
+      }
+    }
+    assert.equal((await consultar(t.slug, `w=${W}&dia=${dia}`, cookie)).corpo.nome, "Lucas");
+    // o primeiro horário saiu dos 20 guardados
+    assert.deepEqual(await mudar(t.slug, ids[0], { w: W, acao: "cancelar" }, cookie), OUTRO_APARELHO);
+  }));
+
+async function assinar(t: T, clienteId: string) {
+  const plano = await db
+    .from("planos")
+    .insert({ barbearia_id: t.barbeariaId, nome: "Mensal", preco: 90, tipo: "cortes", cortes_mes: 4, servico_ids: [t.servicoIds.corte] })
+    .select("id")
+    .single();
+  const hoje = hojeDemo(0);
+  const r = await db.from("assinaturas").insert({
+    barbearia_id: t.barbeariaId, cliente_id: clienteId, plano_id: plano.data!.id, inicio: hoje, vence_em: addDias(hoje, 30),
+  });
+  assert.equal(r.error, null);
+}
+
+const precoNaTela = (a: { total: number; aviso?: unknown; uso?: unknown; conferir?: boolean }) => [a.total, a.aviso, a.uso, a.conferir];
+
+test("barbearia real: quem marca com o número de um assinante vê o preço de tabela e nada do plano", () =>
+  comLojaReal(async (t) => {
+    const [eu] = await criarClientes(db, t.barbeariaId, [W]);
+    await assinar(t, eu);
+    const criado = await enviar(t.slug, pedido(t));
+    assert.equal(criado.status, 201);
+    assert.deepEqual(precoNaTela(criado.corpo.agendamento), [50, null, null, true]);
+    const { id } = criado.corpo.agendamento;
+    const cookie = criado.gravado!.split(";")[0];
+    // no banco fica o preço de verdade
+    assert.equal(Number((await ler(id)).total), 0);
+
+    const [naLista] = (await listar(t.slug, `w=${W}`, cookie)).corpo;
+    assert.deepEqual([naLista.total, naLista.conferir], [50, true]);
+    const r = await mudar(t.slug, id, { w: W, acao: "remarcar", inicio: `${dia}T15:00` }, cookie);
+    assert.deepEqual(precoNaTela(r.corpo.agendamento), [50, null, null, true]);
+    // em outro ciclo o plano é recalculado, e continua escondido
+    const adiante = await mudar(t.slug, id, { w: W, acao: "remarcar", inicio: `${addDias(dia, 40)}T15:00` }, cookie);
+    assert.deepEqual(precoNaTela(adiante.corpo.agendamento), [50, null, null, true]);
+    assert.equal(Number((await ler(id)).total), 0);
+  }));
+
+test("barbearia real: o aparelho do cadastro vê o preço com o plano", () =>
+  comLojaReal(async (t) => {
+    const primeiro = await marcar(t);
+    const [eu] = (await db.from("clientes").select("id").eq("barbearia_id", t.barbeariaId)).data!;
+    await assinar(t, eu.id);
+    const criado = await enviar(t.slug, pedido(t, { inicio: `${dia}T11:00`, nome: undefined }), primeiro.cookie);
+    assert.equal(criado.status, 201);
+    assert.deepEqual(precoNaTela(criado.corpo.agendamento), [0, null, "1 de 4", undefined]);
+    const { id } = criado.corpo.agendamento;
+    const cookie = criado.gravado!.split(";")[0];
+    const naLista = (await listar(t.slug, `w=${W}`, cookie)).corpo.find((h: { id: string }) => h.id === id);
+    assert.deepEqual([naLista.total, naLista.conferir], [0, undefined]);
+    const r = await mudar(t.slug, id, { w: W, acao: "remarcar", inicio: `${dia}T15:00` }, cookie);
+    assert.deepEqual([r.corpo.agendamento.total, r.corpo.agendamento.conferir], [0, undefined]);
+  }));
+
+test("demonstração: assinante continua vendo o plano, sem cookie", () =>
+  comLoja(async (t) => {
+    const [eu] = await criarClientes(db, t.barbeariaId, [W]);
+    await assinar(t, eu);
+    const criado = await enviar(t.slug, pedido(t));
+    assert.deepEqual(precoNaTela(criado.corpo.agendamento), [0, null, "1 de 4", undefined]);
+    const [naLista] = (await listar(t.slug, `w=${W}`)).corpo;
+    assert.deepEqual([naLista.total, naLista.conferir], [0, undefined]);
   }));

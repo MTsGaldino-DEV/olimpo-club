@@ -3,11 +3,12 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { brl } from "@/lib/horarios";
+import { CONFERIR_PLANO } from "@/lib/plano";
 import { diaCurto, mascaraWhatsapp, whatsappCompleto } from "@/lib/rotulos";
 import { Titulo } from "../agendar/Titulo";
 import { Topo } from "../Topo";
 
-type Horario = { id: string; inicio: string; barbeiro: string; servicos: string[]; total: number };
+type Horario = { id: string; inicio: string; barbeiro: string; servicos: string[]; total: number; conferir?: boolean };
 
 const botao = "grid h-11 flex-1 place-items-center rounded-xl border border-white/10 text-sm font-semibold disabled:opacity-35";
 
@@ -133,6 +134,8 @@ export function MeusHorarios({
             </Link>
           </div>
         )}
+
+        {atual?.horarios?.some((h) => h.conferir) && <p className="mt-4 text-xs text-mute">{CONFERIR_PLANO}</p>}
 
         <ul className="mt-4 grid gap-2.5">
           {atual?.horarios?.map((h) => (

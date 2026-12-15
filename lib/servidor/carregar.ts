@@ -1,8 +1,10 @@
 // Leituras do banco para o servidor. O cliente admin ignora a RLS: toda consulta filtra por barbearia.
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { cadastro } from "../aparelho.ts";
 import { addDias, hhmm, limparWhatsapp, minutos } from "../horarios.ts";
 import { cicloInicio, usosNoCiclo } from "../plano.ts";
 import { agoraDemo, doBanco, paraBanco } from "../relogio.ts";
+import { somar } from "../servicos.ts";
 import type { Assinatura, Barbeiro, Expediente, Ocupado, Plano, Servico } from "../tipos.ts";
 
 type Resposta<T> = { data: T; error: { code?: string; message: string } | null };
@@ -136,33 +138,31 @@ export async function acharCliente(
   db: SupabaseClient,
   barbeariaId: string,
   whatsapp: string,
-): Promise<{ id: string; nome: string; nascimento: string | null; criado_em: string } | null> {
+): Promise<{ id: string; nome: string; nascimento: string | null } | null> {
   const numero = limparWhatsapp(whatsapp);
   if (!numero) return null;
   return dados(
-    await db.from("clientes").select("id, nome, nascimento, criado_em").eq("barbearia_id", barbeariaId).eq("whatsapp", numero).maybeSingle(),
+    await db.from("clientes").select("id, nome, nascimento").eq("barbearia_id", barbeariaId).eq("whatsapp", numero).maybeSingle(),
   );
 }
 
 /**
- * O aparelho pode ver nome e plano do número? Só se um dos horários do cookie é o que criou o cadastro
- * (mesmo `criado_em`): senão bastaria marcar com o número dos outros.
+ * O aparelho pode ver nome e plano do número? Só se foi ele que criou o cadastro: senão bastaria marcar com o
+ * número dos outros.
  * ponytail: cadastro feito pelo painel ou importado nunca é reconhecido; só com código no WhatsApp.
  */
 export async function cadastroDoAparelho(db: SupabaseClient, barbeariaId: string, whatsapp: string, ids: string[]) {
-  const cliente = ids.length ? await acharCliente(db, barbeariaId, whatsapp) : null;
-  if (!cliente) return false;
-  const criadores = dados(
-    await db
-      .from("agendamentos")
-      .select("id")
-      .eq("barbearia_id", barbeariaId)
-      .eq("cliente_id", cliente.id)
-      .eq("criado_em", cliente.criado_em)
-      .in("id", ids)
-      .limit(1),
-  );
-  return !!criadores?.length;
+  const cliente = await acharCliente(db, barbeariaId, whatsapp);
+  return !!cliente && ids.includes(cadastro(cliente.id));
+}
+
+/** Soma dos serviços do horário, sem plano: o que vê quem não é o aparelho do cadastro. Inclui serviço desativado. */
+export async function precoDeTabela(db: SupabaseClient, barbeariaId: string, agendamentoId: string): Promise<number> {
+  const [agendamento, servicos] = await Promise.all([
+    db.from("agendamentos").select("servico_ids").eq("barbearia_id", barbeariaId).eq("id", agendamentoId).single(),
+    db.from("servicos").select("id, preco, min").eq("barbearia_id", barbeariaId),
+  ]);
+  return somar(dados(agendamento)!.servico_ids, dados(servicos) as Servico[]).preco;
 }
 
 /**
@@ -210,10 +210,12 @@ export async function carregarProximos(
   db: SupabaseClient,
   barbearia: { id: string; deslocamentoDias: number },
   whatsapp: string,
-): Promise<{ id: string; inicio: string; min: number; barbeiroId: string; barbeiro: string; servicos: string[]; total: number }[]> {
+): Promise<
+  { id: string; inicio: string; min: number; barbeiroId: string; barbeiro: string; servicos: string[]; total: number; tabela: number }[]
+> {
   const cliente = await acharCliente(db, barbearia.id, whatsapp);
   if (!cliente) return [];
-  const nomes = (tabela: string) => db.from(tabela).select("id, nome").eq("barbearia_id", barbearia.id);
+  const daLoja = (tabela: string, colunas: string) => db.from(tabela).select(colunas).eq("barbearia_id", barbearia.id);
   const [agendamentos, barbeiros, servicos] = await Promise.all([
     db
       .from("agendamentos")
@@ -223,10 +225,12 @@ export async function carregarProximos(
       .eq("status", "marcado")
       .gt("inicio", paraBanco(agoraDemo(barbearia.deslocamentoDias)))
       .order("inicio"),
-    nomes("barbeiros"),
-    nomes("servicos"),
+    daLoja("barbeiros", "id, nome"),
+    daLoja("servicos", "id, nome, preco, min"),
   ]);
-  const nome = new Map([...(dados(barbeiros) ?? []), ...(dados(servicos) ?? [])].map((l) => [l.id as string, l.nome as string]));
+  const catalogo = (dados(servicos) ?? []) as unknown as Servico[];
+  const equipe = (dados(barbeiros) ?? []) as unknown as Barbeiro[];
+  const nome = new Map([...equipe, ...catalogo].map((l) => [l.id, l.nome]));
   return (dados(agendamentos) ?? []).map((a) => ({
     id: a.id,
     inicio: doBanco(a.inicio),
@@ -235,5 +239,6 @@ export async function carregarProximos(
     barbeiro: nome.get(a.barbeiro_id)!,
     servicos: (a.servico_ids as string[]).map((id) => nome.get(id)!),
     total: Number(a.total),
+    tabela: somar(a.servico_ids, catalogo).preco,
   }));
 }
