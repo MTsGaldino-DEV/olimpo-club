@@ -64,8 +64,22 @@ export async function carregarBarbearia(
   return { ...resto, logoSvg: logo_svg, deslocamentoDias: deslocamento_dias, retornoDias: retorno_dias };
 }
 
-/** Endereço público de uma barbearia real; `SITE_URL` é definida na hospedagem. */
-export const linkDaBarbearia = (slug: string) => `${process.env.SITE_URL ?? "http://localhost:3000"}/${slug}`;
+/** Endereço pelo qual o pedido chegou. */
+export const origemDe = (h: Pick<Headers, "get">) =>
+  `${h.get("x-forwarded-proto") ?? "http"}://${h.get("x-forwarded-host") ?? h.get("host")}`;
+
+// importado só na hora: assim `lib/` continua abrindo no `node --test`
+const cabecalhosDoPedido = async (): Promise<Pick<Headers, "get">> => (await import("next/headers.js")).headers();
+
+/**
+ * Endereço público de uma barbearia real: `SITE_URL`, definida na hospedagem; sem ela, o endereço do pedido.
+ * Fora de um pedido (scripts, testes), o local.
+ */
+export async function linkDaBarbearia(slug: string, cabecalhos = cabecalhosDoPedido) {
+  let origem = process.env.SITE_URL?.replace(/\/+$/, "");
+  if (!origem) origem = await cabecalhos().then(origemDe, () => "http://localhost:3000");
+  return `${origem}/${slug}`;
+}
 
 const COLUNAS_PLANO = "id, nome, preco, tipo, cortesMes:cortes_mes, servicoIds:servico_ids";
 

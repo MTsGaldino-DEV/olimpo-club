@@ -357,3 +357,21 @@ test("leitura com id malformado estoura, não vira agenda livre", () =>
     feito(await pedir(t));
     await assert.rejects(carregarOcupacao(db, t.barbeariaId, dia, dia, "não-é-uuid"));
   }));
+
+test("barbearia real: pedido público desliga os lembretes, mas nunca religa", async () => {
+  const lembretes = async (demo: boolean, atual: boolean, pedido: boolean) => {
+    const t = await criarBarbeariaTeste(db, { demo });
+    try {
+      const [id] = await criarClientes(db, t.barbeariaId, ["33998124471"]);
+      assert.equal((await db.from("clientes").update({ lembretes: atual }).eq("id", id)).error, null);
+      feito(await pedir(t, { cliente: { whatsapp: "33998124471", nome: "Outro", lembretes: pedido } }));
+      return (await db.from("clientes").select("lembretes").eq("id", id).single()).data!.lembretes;
+    } finally {
+      await t.limpar();
+    }
+  };
+  assert.equal(await lembretes(false, false, true), false);
+  assert.equal(await lembretes(false, true, false), false);
+  // demonstração como sempre
+  assert.equal(await lembretes(true, false, true), true);
+});

@@ -92,3 +92,23 @@ test("o limite do Next deixa um arquivo de 1 MB chegar à ação, com folga", ()
   const mb = Number(limite.replace(/mb$/i, ""));
   assert.ok(mb * 1024 * 1024 >= MAX_BYTES + 64 * 1024, `bodySizeLimit: ${limite}`);
 });
+
+test("coluna do nascimento: qualquer título com nasc ou anivers", () => {
+  for (const titulo of ["Data de nascimento", "Aniversário", "DT. NASC.", "ANIVERSARIO"]) {
+    const r = lerClientes(`nome;whatsapp;${titulo}\nAna;33999990004;05/03/1990`, HOJE);
+    assert.equal(r.validos[0]?.nascimento, "1990-03-05", titulo);
+  }
+});
+
+test("número: vale whatsapp, depois celular, depois telefone, em qualquer ordem de colunas", () => {
+  const um = (csv: string) => lerClientes(csv, HOJE).validos[0]?.whatsapp;
+  assert.equal(um("nome;telefone;celular;whatsapp\nAna;3333330000;33999990001;33999990002"), "33999990002");
+  assert.equal(um("nome;telefone;celular\nAna;3333330000;33999990001"), "33999990001");
+});
+
+test("número em notação científica é recusado, com o que fazer", () => {
+  const r = lerClientes("nome;whatsapp\nAna;1,19876543E+10\nBia;3,3999E10\nCida;33999990003", HOJE);
+  assert.deepEqual(r.validos.map((v) => v.nome), ["Cida"]);
+  assert.deepEqual(r.invalidos.map((i) => i.linha), [2, 3]);
+  assert.match(r.invalidos[0].motivo, /texto/);
+});

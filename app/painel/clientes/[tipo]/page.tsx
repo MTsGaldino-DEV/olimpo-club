@@ -70,7 +70,7 @@ export default async function Automacao({
         )}
 
         {clientes && (
-          <ListaClientes automacao={a} lista={lista} pagina={pagina} atual={ficha?.clienteId} hoje={hoje} {...clientes} />
+          <ListaClientes automacao={a} lista={lista} pagina={pagina} atual={ficha?.clienteId} hoje={hoje} demo={barbearia.demo} {...clientes} />
         )}
         {resultados && (
           <>

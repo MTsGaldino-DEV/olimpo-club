@@ -2,7 +2,7 @@ import { headers } from "next/headers";
 import { brl } from "@/lib/horarios";
 import { duracao } from "@/lib/rotulos";
 import { economiaDoCombo } from "@/lib/servicos";
-import { carregarCatalogo, linkDaBarbearia } from "@/lib/servidor/carregar";
+import { carregarCatalogo, linkDaBarbearia, origemDe } from "@/lib/servidor/carregar";
 import { barbeariaDoDono } from "@/lib/servidor/painel";
 import { carregarBarbeiros } from "@/lib/servidor/painel-ajustes";
 import { PlanoBotao } from "../assinantes/PlanoBotao";
@@ -24,8 +24,7 @@ export default async function Ajustes() {
     headers(),
   ]);
   // na demonstração o link aponta para onde o painel está aberto; na real, para o endereço do site
-  const origem = `${pedido.get("x-forwarded-proto") ?? "http"}://${pedido.get("x-forwarded-host") ?? pedido.get("host")}`;
-  const link = barbearia.demo ? `${origem}/${barbearia.slug}` : linkDaBarbearia(barbearia.slug);
+  const link = barbearia.demo ? `${origemDe(pedido)}/${barbearia.slug}` : await linkDaBarbearia(barbearia.slug);
   const simples = servicos.filter((s) => !s.itens);
 
   return (

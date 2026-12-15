@@ -88,9 +88,12 @@ async function carregarBase(db: SupabaseClient, barbearia: Barbearia, hoje: stri
     // ponytail: horários só dos próximos 14 dias; com a agenda lotada além disso, o texto espera
     carregarOcupacao(db, barbearia.id, hoje, addDias(hoje, 13)),
   ]);
+  // o endereço da demonstração é fictício
+  const link = barbearia.demo ? `${ORIGEM}/${barbearia.slug}` : await linkDaBarbearia(barbearia.slug);
   for (const m of marcacoes) m.inicio = doBanco(m.inicio);
   marcacoes.sort((a, b) => a.inicio.localeCompare(b.inicio));
   return {
+    link,
     clientes,
     marcacoes,
     porCliente: porChave(marcacoes, (m) => m.cliente_id),
@@ -159,8 +162,7 @@ function montarCampos(base: Base, barbearia: Barbearia, cliente: Cliente, agora:
   return {
     ...(proximo && camposDoAgendamento(base, proximo)),
     nome: cliente.nome.split(" ")[0],
-    // o endereço da demonstração é fictício
-    link: barbearia.demo ? `${ORIGEM}/${barbearia.slug}` : linkDaBarbearia(barbearia.slug),
+    link: base.link,
     ...(barbeiro && { barbeiro: barbeiro.nome }),
     ...(ultima && {
       ultimo_servico: camposDoAgendamento(base, ultima).servicos,

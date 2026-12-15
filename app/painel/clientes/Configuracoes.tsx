@@ -47,6 +47,17 @@ const SEM_RESPOSTA = {
   plano_vencido: "O mesmo vencimento não é cobrado de novo. O próximo vencimento recomeça a sequência.",
 };
 
+/** Barbearia real não tem agente nem caixa de entrada: a resposta chega no WhatsApp do dono, e é ele quem para. */
+const paradasDaReal = (tipo: TipoAutomacao): Parada[] =>
+  PARADAS[tipo].map((p): Parada => {
+    const [icone, titulo] = p;
+    if (icone === MessageCircle)
+      return [icone, titulo, "A resposta chega no seu WhatsApp. A sequência não para sozinha: decida em “Enviar hoje”."];
+    if (icone === Ban)
+      return [icone, titulo, "Em “Enviar hoje”, use “Pular” para saltar uma mensagem ou “Não chamar mais” para parar de vez."];
+    return p;
+  });
+
 const caixa = "rounded-[14px] border border-line bg-card p-3.5";
 
 /** Passo em edição. `chave` só identifica o cartão na tela: o servidor não grava. */
@@ -254,7 +265,7 @@ export function Configuracoes({
         <section className={caixa}>
           <h2 className="font-bold">A sequência para quando</h2>
           <ul className="mt-2 grid gap-2.5">
-            {PARADAS[a.tipo].map(([Icone, titulo, texto]) => (
+            {(demo ? PARADAS[a.tipo] : paradasDaReal(a.tipo)).map(([Icone, titulo, texto]) => (
               <li key={titulo} className="flex gap-2">
                 <Icone aria-hidden className="mt-0.5 size-4 shrink-0 text-suave" />
                 <span className="text-[11.5px] text-suave">

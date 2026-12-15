@@ -7,7 +7,8 @@ const passo = "flex items-start gap-3 rounded-[14px] border border-line bg-card 
 const numero = "grid size-6 shrink-0 place-items-center rounded-full bg-bg text-[11.5px] font-bold";
 
 /** Toma o lugar da agenda enquanto a barbearia real não tem barbeiro e serviço ativos. */
-export function PrimeirosPassos({ slug, temBarbeiro, temServico }: { slug: string; temBarbeiro: boolean; temServico: boolean }) {
+export async function PrimeirosPassos({ slug, temBarbeiro, temServico }: { slug: string; temBarbeiro: boolean; temServico: boolean }) {
+  const link = await linkDaBarbearia(slug);
   const passos = [
     { ancora: "dados", titulo: "Dados da barbearia", texto: "Nome, endereço, cor e links da sua página." },
     { ancora: "barbeiros", titulo: "Barbeiros", texto: "Quem atende. Cada um tem a própria coluna na agenda.", feito: temBarbeiro },
@@ -39,7 +40,7 @@ export function PrimeirosPassos({ slug, temBarbeiro, temServico }: { slug: strin
           </span>
           <div className="min-w-0 flex-1">
             <p className="mb-1.5 font-bold">Copie o link e mande para os clientes</p>
-            <CopiarLink link={linkDaBarbearia(slug)} />
+            <CopiarLink link={link} />
           </div>
         </li>
       </ol>

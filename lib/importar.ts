@@ -53,7 +53,8 @@ function celulas(linha: string, separador: string): string[] {
 }
 
 const semAcento = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
-const NUMERO = ["whatsapp", "telefone", "celular"];
+// em ordem de preferência
+const NUMERO = ["whatsapp", "celular", "telefone"];
 
 /** `linha` conta do começo do arquivo; `linhas` é quantas têm dados (sem o cabeçalho e as vazias). */
 export function lerClientes(texto: string, hoje = hojeDemo(0)): { validos: ClienteLido[]; invalidos: Invalido[]; linhas: number } {
@@ -71,8 +72,8 @@ export function lerClientes(texto: string, hoje = hojeDemo(0)): { validos: Clien
   if (titulos.some((t) => t === "nome" || NUMERO.includes(t))) {
     colunas = {
       nome: titulos.indexOf("nome"),
-      whatsapp: titulos.findIndex((t) => NUMERO.includes(t)),
-      nascimento: titulos.indexOf("nascimento"),
+      whatsapp: NUMERO.map((n) => titulos.indexOf(n)).find((i) => i >= 0) ?? -1,
+      nascimento: titulos.findIndex((t) => /nasc|anivers/.test(t)),
     };
     const { linha } = lidas.shift()!;
     if (colunas.nome < 0 || colunas.whatsapp < 0) {
@@ -87,6 +88,11 @@ export function lerClientes(texto: string, hoje = hojeDemo(0)): { validos: Clien
   for (const { linha, c } of lidas) {
     const invalida = (motivo: string) => invalidos.push({ linha, motivo });
     const numero = c[colunas.whatsapp] ?? "";
+    // o Excel troca o número longo por 1,19876E+10: os dígitos já se perderam, e o que sobra parece um número
+    if (/e\+?\d/i.test(numero)) {
+      invalida("Número em notação científica: formate a coluna como texto na planilha e exporte de novo.");
+      continue;
+    }
     const whatsapp = whatsappCompleto(numero);
     if (!whatsapp) {
       invalida(numero ? "Número de WhatsApp inválido: use DDD e número." : "Sem número de WhatsApp.");

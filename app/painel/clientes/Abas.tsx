@@ -60,7 +60,7 @@ function Interruptor({ automacao: a }: { automacao: Automacao }) {
   );
 }
 
-export function RodarAgora() {
+export function RodarAgora({ demo }: { demo: boolean }) {
   const [feito, setFeito] = useState("");
   const { recado, enviando, enviar } = useEnvio(() => {});
   return (
@@ -78,7 +78,9 @@ export function RodarAgora() {
           setFeito("");
           enviar(async () => {
             const r = await rodarAgora();
-            setFeito(`Enviadas: ${r.enviadas} · para revisar: ${r.paraRevisar} · encerradas: ${r.encerradas}`);
+            // barbearia real não envia sozinha: só prepara
+            const enviadas = demo ? `Enviadas: ${r.enviadas} · para` : "Para";
+            setFeito(`${enviadas} revisar: ${r.paraRevisar} · encerradas: ${r.encerradas}`);
             return r;
           });
         }}

@@ -25,6 +25,7 @@ export function ListaClientes({
   hoje,
   linhas,
   contagens,
+  demo,
 }: {
   automacao: Automacao;
   lista: Lista;
@@ -33,6 +34,7 @@ export function ListaClientes({
   hoje: string;
   linhas: LinhaCliente[];
   contagens: Record<Lista, number>;
+  demo: boolean;
 }) {
   const url = (l: Lista, p: number, c?: string) =>
     `/painel/clientes/${a.tipo}?lista=${l}${p > 1 ? `&p=${p}` : ""}${c ? `&c=${c}` : ""}`;
@@ -45,7 +47,8 @@ export function ListaClientes({
     <>
       <div className="mb-3 flex items-start justify-between gap-3">
         <nav aria-label="Listas de clientes" className="flex flex-wrap gap-1.5">
-          {LISTAS.map((l) => (
+          {/* barbearia real não tem caixa de entrada: a resposta chega no WhatsApp do dono */}
+          {LISTAS.filter((l) => demo || l !== "responderam").map((l) => (
             <Link
               key={l}
               href={url(l, 1)}
@@ -57,7 +60,7 @@ export function ListaClientes({
             </Link>
           ))}
         </nav>
-        <RodarAgora />
+        <RodarAgora demo={demo} />
       </div>
 
       <table className="w-full border-separate border-spacing-0 overflow-hidden rounded-[14px] border border-line bg-card">

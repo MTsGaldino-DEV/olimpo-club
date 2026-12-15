@@ -138,6 +138,8 @@ export async function agendar(
     if (p.origem === "cliente") {
       if (existente?.nome.trim()) delete novos.nome;
       if (existente?.nascimento) delete novos.nascimento;
+      // nem religa os lembretes que ela desligou (na demonstração, como sempre)
+      if (existente && !barbearia.demo && novos.lembretes) delete novos.lembretes;
     }
   }
 
