@@ -8,6 +8,7 @@ import {
   enviarJa,
   gravarAutomacao,
   gravarRetorno,
+  naoChamarMais,
   programarEnvio,
   pularPasso,
   voltarMensagem,
@@ -61,6 +62,11 @@ export async function agendarEnvio(sequenciaId: string, quando: string, passo: n
 export async function pular(sequenciaId: string, passo: number) {
   const { db, barbearia } = await barbeariaDoDono();
   return reler(await pularPasso(db, barbearia, sequenciaId, passo));
+}
+
+export async function naoChamar(sequenciaId: string) {
+  const { db, barbearia } = await barbeariaDoDono();
+  return reler(await naoChamarMais(db, barbearia, sequenciaId));
 }
 
 export async function rodarAgora() {

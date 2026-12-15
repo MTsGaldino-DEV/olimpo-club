@@ -8,6 +8,7 @@ import { diaCurto, mascaraWhatsapp, quando } from "@/lib/rotulos";
 import type { Ficha } from "@/lib/servidor/painel-clientes";
 import type { Modo, TipoAutomacao } from "@/lib/tipos";
 import { botao, botaoEscuro, campo, Confirmacao, Dados, Recado, rotulo, useEnvio } from "../agenda/Dialogo";
+import { peloWhatsapp } from "../enviar/peloWhatsapp";
 import { agendarEnvio, editarRascunho, enviarAgora, pular, voltarAoPadrao } from "./acoes";
 
 const PRONTOS = ["pezinho grátis", "10% off"];
@@ -73,6 +74,7 @@ export function Lateral({
   agora,
   sugestao,
   fechar,
+  demo,
 }: {
   ficha: Ficha;
   tipo: TipoAutomacao;
@@ -81,6 +83,7 @@ export function Lateral({
   agora: string;
   sugestao: string;
   fechar: string;
+  demo: boolean;
 }) {
   // o recado de uma recusa fica aqui: a mensagem embaixo é remontada quando o rascunho muda
   const acao = useEnvio(() => {});
@@ -143,6 +146,7 @@ export function Lateral({
           ligada={ligada}
           agora={agora}
           sugestao={sugestao}
+          demo={demo}
         />
       ) : (
         !f.naoChamar && <p className="text-suave">Nenhuma mensagem pendente para este cliente.</p>
@@ -161,6 +165,7 @@ function Mensagem({
   ligada,
   agora,
   sugestao,
+  demo,
 }: {
   acao: ReturnType<typeof useEnvio>;
   envio: NonNullable<Ficha["envio"]>;
@@ -171,6 +176,7 @@ function Mensagem({
   ligada: boolean;
   agora: string;
   sugestao: string;
+  demo: boolean;
 }) {
   // o que veio do servidor quando a ficha abriu: uma releitura não pode parecer edição
   const [inicial] = useState(envio);
@@ -184,11 +190,11 @@ function Mensagem({
   const { passo, horarios } = inicial;
   const salvar = () => editarRascunho(sequenciaId, { passo, texto, mimo, horarios });
   /** O que está na tela é o que sai: salva antes, se mudou. */
-  const depoisDeSalvar = (fazer: () => Promise<{ ok: boolean; mensagem?: string }>) =>
-    acao.enviar(async () => {
-      const r = sujo ? await salvar() : { ok: true };
-      return r.ok ? fazer() : r;
-    });
+  const salvandoAntes = (fazer: () => Promise<{ ok: boolean; mensagem?: string; link?: string }>) => async () => {
+    const r = sujo ? await salvar() : { ok: true };
+    return r.ok ? fazer() : r;
+  };
+  const enviarMensagem = salvandoAntes(() => enviarAgora(sequenciaId, passo));
 
   const titulo = (
     <p className={rotulo}>
@@ -250,7 +256,8 @@ function Mensagem({
         )}
       </p>
 
-      {!ligada && <p className="text-[11.5px] text-suave">Ligue a automação para enviar ou agendar.</p>}
+      {!ligada && <p className="text-[11.5px] text-suave">Ligue a automação para enviar{demo && " ou agendar"}.</p>}
+      {!demo && <p className="text-[11.5px] text-suave">Ao abrir o WhatsApp, a mensagem conta como enviada.</p>}
       <div className="flex flex-wrap justify-end gap-2">
         {sujo && (
           <button type="button" disabled={acao.enviando} className={`${botao} mr-auto`} onClick={() => acao.enviar(salvar)}>
@@ -260,20 +267,23 @@ function Mensagem({
         <button type="button" disabled={acao.enviando} aria-expanded={aberto === "pular"} className={botao} onClick={() => setAberto("pular")}>
           Pular
         </button>
-        <button
-          type="button"
-          disabled={acao.enviando || !ligada}
-          aria-expanded={aberto === "agendar"}
-          className={botao}
-          onClick={() => setAberto("agendar")}
-        >
-          Agendar envio
-        </button>
+        {demo && (
+          <button
+            type="button"
+            disabled={acao.enviando || !ligada}
+            aria-expanded={aberto === "agendar"}
+            className={botao}
+            onClick={() => setAberto("agendar")}
+          >
+            Agendar envio
+          </button>
+        )}
         <button
           type="button"
           disabled={acao.enviando || !ligada}
           className={botaoEscuro}
-          onClick={() => depoisDeSalvar(() => enviarAgora(sequenciaId, passo))}
+          // em barbearia real, "enviar" é abrir o WhatsApp do dono
+          onClick={() => (demo ? acao.enviar(enviarMensagem) : peloWhatsapp(acao.enviar, enviarMensagem))}
         >
           {acao.enviando ? "Aguarde…" : "Enviar agora"}
         </button>
@@ -283,7 +293,7 @@ function Mensagem({
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            depoisDeSalvar(() => agendarEnvio(sequenciaId, dia, passo));
+            acao.enviar(salvandoAntes(() => agendarEnvio(sequenciaId, dia, passo)));
           }}
           className="flex items-end gap-2"
         >

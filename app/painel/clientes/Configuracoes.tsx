@@ -57,11 +57,13 @@ export function Configuracoes({
   exemplo,
   retornoDias,
   hoje,
+  demo,
 }: {
   automacao: Automacao;
   exemplo: { nome: string; campos: Record<string, string> } | null;
   retornoDias: number;
   hoje: string;
+  demo: boolean;
 }) {
   const lembrete = a.tipo === "lembrete";
   const [modo, setModo] = useState(a.modo);
@@ -139,25 +141,32 @@ export function Configuracoes({
             Como enviar
           </p>
           <div className="mt-2 grid grid-cols-3 gap-2">
-            {MODOS.map(([valor, nome, texto]) => (
-              <label
-                key={valor}
-                className={`cursor-pointer rounded-[10px] border p-2.5 has-focus-visible:outline-2 has-focus-visible:outline-blue ${modo === valor ? "border-text bg-bg" : "border-line"}`}
-              >
-                <input
-                  type="radio"
-                  name="modo"
-                  checked={modo === valor}
-                  onChange={() => {
-                    setSalvo(false);
-                    setModo(valor);
-                  }}
-                  className="sr-only"
-                />
-                <b className="block">{nome}</b>
-                <span className="text-[11.5px] text-suave">{texto}</span>
-              </label>
-            ))}
+            {MODOS.map(([valor, nome, texto]) => {
+              // envio sozinho só na demonstração; o servidor recusa também
+              const desligado = valor === "automatico" && !demo;
+              return (
+                <label
+                  key={valor}
+                  className={`${desligado ? "cursor-not-allowed opacity-60" : "cursor-pointer"} rounded-[10px] border p-2.5 has-focus-visible:outline-2 has-focus-visible:outline-blue ${modo === valor ? "border-text bg-bg" : "border-line"}`}
+                >
+                  <input
+                    type="radio"
+                    name="modo"
+                    disabled={desligado}
+                    checked={modo === valor}
+                    onChange={() => {
+                      setSalvo(false);
+                      setModo(valor);
+                    }}
+                    className="sr-only"
+                  />
+                  <b className="block">{nome}</b>
+                  <span className="text-[11.5px] text-suave">
+                    {desligado ? "Disponível quando o WhatsApp oficial for ligado" : texto}
+                  </span>
+                </label>
+              );
+            })}
           </div>
         </fieldset>
 

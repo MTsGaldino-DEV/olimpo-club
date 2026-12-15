@@ -7,6 +7,7 @@ import {
   LogOut,
   MessageCircle,
   Repeat,
+  Send,
   Settings,
   Smartphone,
   Users,
@@ -18,6 +19,7 @@ import { sair } from "@/app/login/acoes";
 
 const ITENS: [href: string, rotulo: string, Icone: LucideIcon][] = [
   ["/painel", "Agenda", CalendarDays],
+  ["/painel/enviar", "Enviar hoje", Send],
   ["/painel/cadastro", "Clientes", Users],
   ["/painel/clientes", "Retorno", Repeat],
   ["/painel/conversas", "Conversas", MessageCircle],
@@ -28,20 +30,28 @@ const ITENS: [href: string, rotulo: string, Icone: LucideIcon][] = [
 ];
 
 const SO_DEMO = ["/painel/conversas", "/painel/simulador"];
+const SO_REAL = "/painel/enviar";
 
 const item = "relative flex w-16 flex-col items-center gap-1 rounded-xl py-2 text-[10px] font-semibold";
 const apagado = "text-suave hover:bg-bg";
 
-export function Menu({ demo, temPlano, precisa }: { demo: boolean; temPlano: boolean; precisa: number }) {
+export function Menu({ demo, temPlano, precisa, aEnviar }: { demo: boolean; temPlano: boolean; precisa: number; aEnviar: number }) {
   const caminho = usePathname();
   return (
     <nav aria-label="Menu do painel" className="flex w-[72px] shrink-0 flex-col items-center gap-1.5 border-r border-line bg-card py-3.5">
-      {ITENS.filter(([href]) => (temPlano || href !== "/painel/assinantes") && (demo || !SO_DEMO.includes(href))).map(([href, rotulo, Icone]) => {
+      {ITENS.filter(
+        ([href]) =>
+          (temPlano || href !== "/painel/assinantes") && (demo ? href !== SO_REAL : !SO_DEMO.includes(href)),
+      ).map(([href, rotulo, Icone]) => {
         // Configurar agente fica dentro de Conversas
         const onde = caminho === "/painel/agente" ? "/painel/conversas" : caminho;
         const atual = href === "/painel" ? onde === href : onde.startsWith(href);
-        const esperando = href === "/painel/conversas" ? precisa : 0;
-        const nome = esperando ? `${rotulo}: ${esperando} ${esperando === 1 ? "precisa" : "precisam"} de você` : rotulo;
+        const esperando = href === "/painel/conversas" ? precisa : href === SO_REAL ? aEnviar : 0;
+        const detalhe =
+          href === SO_REAL
+            ? `${esperando} ${esperando === 1 ? "mensagem" : "mensagens"}`
+            : `${esperando} ${esperando === 1 ? "precisa" : "precisam"} de você`;
+        const nome = esperando ? `${rotulo}: ${detalhe}` : rotulo;
         return (
           <Link
             key={href}

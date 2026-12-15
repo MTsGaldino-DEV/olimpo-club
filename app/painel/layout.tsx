@@ -4,6 +4,7 @@ import { AvisoDemo } from "@/components/AvisoDemo";
 import { diaCurto } from "@/lib/rotulos";
 import { contarPrecisaVoce } from "@/lib/servidor/conversas";
 import { barbeariaDoDono } from "@/lib/servidor/painel";
+import { contarFila } from "@/lib/servidor/painel-clientes";
 import { BarraDemo } from "./BarraDemo";
 import { Menu } from "./Menu";
 
@@ -14,6 +15,7 @@ export default async function LayoutPainel({ children }: { children: React.React
   const { db, barbearia, agora, temPlano } = await barbeariaDoDono();
   const { demo } = barbearia;
   const precisa = demo ? await contarPrecisaVoce(db, barbearia.id) : 0;
+  const aEnviar = demo ? 0 : await contarFila(db, barbearia);
   return (
     <div className="bg-bg text-[13px] text-text [--foco:#4f7cf3]">
       {demo && <AvisoDemo />}
@@ -24,7 +26,7 @@ export default async function LayoutPainel({ children }: { children: React.React
       <div className={`hidden min-[1280px]:flex ${demo ? "min-h-[calc(100dvh-1.5rem)]" : "min-h-dvh"}`}>
         {/* o contador do menu vale em qualquer tela do painel */}
         {demo && <AoVivo barbeariaId={barbearia.id} tabelas={["conversas"]} />}
-        <Menu demo={demo} temPlano={temPlano} precisa={precisa} />
+        <Menu demo={demo} temPlano={temPlano} precisa={precisa} aEnviar={aEnviar} />
         <div className="flex min-w-0 flex-1 flex-col">
           <header className="flex items-center gap-2.5 border-b border-line bg-card px-[18px] py-3">
             {/* eslint-disable-next-line @next/next/no-img-element */}

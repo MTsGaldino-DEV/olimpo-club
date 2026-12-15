@@ -5,14 +5,16 @@ import { diaValido, addDias } from "../horarios.ts";
 import { CAMPOS, preencher } from "../mensagens.ts";
 import { agoraDemo, diasEntre, doBanco, paraBanco } from "../relogio.ts";
 import { ritmo, ritmoCurto, textoRitmo } from "../ritmo.ts";
-import { AUTOMACOES_NOMES, MAX_PASSOS } from "../rotulos.ts";
+import { AUTOMACOES_NOMES, MAX_PASSOS, whatsappCompleto } from "../rotulos.ts";
 import { proximoEnvio, type EstadoSeq } from "../sequencia.ts";
 import type { Modo, Passo, PassoLembrete, TipoAutomacao } from "../tipos.ts";
+import { linkWhatsapp } from "../whatsapp.ts";
 import {
   barbeiroDeCostume,
   camposDoCliente,
   comHorarios,
   previaDoPasso,
+  previasDosPassos,
   rodarAutomacoes,
   type Automacao,
   type Rascunho,
@@ -40,13 +42,21 @@ const HORA = /^([01]\d|2[0-3]):[0-5]\d$/;
 const HORARIO = /^(dom|seg|ter|qua|qui|sex|sáb) \d\d:\d\d$/;
 const SUMIU = "Sequência não encontrada.";
 const MUDOU = "Essa sequência acabou de mudar. Confira a lista.";
+const SEM_OFICIAL = "Disponível quando o WhatsApp oficial for ligado.";
 
 // --- configurações ---
 
 export async function carregarAutomacoes(db: SupabaseClient, barbeariaId: string): Promise<Automacao[]> {
-  const linhas = dados(
-    await db.from("automacoes").select("id, tipo, ligada, modo, passos, config").eq("barbearia_id", barbeariaId),
-  ) as Automacao[];
+  const lidas = dados(
+    await db
+      .from("automacoes")
+      .select("id, tipo, ligada, modo, passos, config, barbearias(demo)")
+      .eq("barbearia_id", barbeariaId),
+  ) as unknown as (Automacao & { barbearias: { demo: boolean } })[];
+  // barbearia real não envia sozinha: "automático" vale como semi em todas as telas
+  const linhas = lidas.map(({ barbearias, ...a }): Automacao =>
+    a.modo === "automatico" && !barbearias.demo ? { ...a, modo: "semi" } : a,
+  );
   // lembrete: do mais distante ao mais próximo do horário, como o motor conta
   for (const a of linhas)
     if (a.tipo === "lembrete") (a.passos as PassoLembrete[]).sort((x, y) => y.antesHoras - x.antesHoras);
@@ -199,12 +209,13 @@ export async function gravarAutomacao(db: SupabaseClient, barbeariaId: string, t
   const atual = dados(
     await db
       .from("automacoes")
-      .select("passos, barbearias(deslocamento_dias)")
+      .select("passos, barbearias(deslocamento_dias, demo)")
       .eq("barbearia_id", barbeariaId)
       .eq("tipo", t)
       .maybeSingle(),
-  ) as unknown as { passos: (Passo | PassoLembrete)[]; barbearias: { deslocamento_dias: number } } | null;
+  ) as unknown as { passos: (Passo | PassoLembrete)[]; barbearias: { deslocamento_dias: number; demo: boolean } } | null;
   if (!atual) return recusa("Automação não encontrada.");
+  if (modo === "automatico" && !atual.barbearias.demo) return recusa(SEM_OFICIAL);
   const mudadas = dados(
     await db
       .from("automacoes")
@@ -274,12 +285,15 @@ type Seq = {
 };
 const COLUNAS = "id, cliente_id, referencia_id, estado, passo_feito, iniciada_em, ultimo_envio, encerrada_em, rascunho";
 
-/** A próxima mensagem de uma sequência em aberto. `inicio`: o atendimento do lembrete. */
-function vez(a: Automacao, s: Seq, agora: string, inicio?: string) {
+/**
+ * A próxima mensagem de uma sequência em aberto. `inicio`: o atendimento do lembrete. Sem `demo` não há envio
+ * programado: o que ficou gravado de uma tentativa é ignorado.
+ */
+function vez(demo: boolean, a: Automacao, s: Seq, agora: string, inicio?: string) {
   if (a.tipo === "lembrete" && !inicio) return null;
   const r = s.rascunho;
   // envio agendado pelo dono sai na hora marcada, mesmo antes do prazo do passo
-  if (a.modo !== "manual" && r?.programadoPara && a.passos[r.passo - 1])
+  if (demo && a.modo !== "manual" && r?.programadoPara && a.passos[r.passo - 1])
     return { passo: r.passo, quando: r.programadoPara, devido: false, programado: true };
   const p = proximoEnvio(
     { passoFeito: s.passo_feito, iniciadaEm: s.iniciada_em, ultimoEnvio: s.ultimo_envio },
@@ -291,6 +305,20 @@ function vez(a: Automacao, s: Seq, agora: string, inicio?: string) {
   return p && { ...p, programado: false };
 }
 type Vez = ReturnType<typeof vez>;
+
+/** Os atendimentos marcados que ainda não começaram, por id: os lembretes contam a partir deles. */
+async function iniciosMarcados(db: SupabaseClient, barbeariaId: string, agora: string): Promise<Map<string, string>> {
+  const marcadas = await todas<{ id: string; inicio: string }>(() =>
+    db
+      .from("agendamentos")
+      .select("id, inicio")
+      .eq("barbearia_id", barbeariaId)
+      .eq("status", "marcado")
+      .gt("inicio", paraBanco(agora))
+      .order("id"),
+  );
+  return new Map(marcadas.map((m) => [m.id, doBanco(m.inicio)]));
+}
 
 /** O rascunho guardado só vale para o passo da vez. */
 const guardado = (s: Seq, v: Vez) => (v && s.rascunho?.passo === v.passo ? s.rascunho : null);
@@ -346,24 +374,13 @@ export async function carregarLista(
   };
 
   const fora = Object.entries(ESTADO_DA_LISTA);
-  const [abertas, marcadas, ...totais] = await Promise.all([
+  const [abertas, inicios, ...totais] = await Promise.all([
     todas<Seq>(() => daAutomacao(COLUNAS).eq("estado", "na_sequencia").order("id")),
-    a.tipo === "lembrete"
-      ? todas<{ id: string; inicio: string }>(() =>
-          db
-            .from("agendamentos")
-            .select("id, inicio")
-            .eq("barbearia_id", barbearia.id)
-            .eq("status", "marcado")
-            .gt("inicio", paraBanco(agora))
-            .order("id"),
-        )
-      : [],
+    a.tipo === "lembrete" ? iniciosMarcados(db, barbearia.id, agora) : new Map<string, string>(),
     ...fora.map(([, estado]) => contar(estado)),
   ]);
-  const inicios = new Map(marcadas.map((m) => [m.id, doBanco(m.inicio)]));
   const emAberto = abertas
-    .map((s) => ({ s, v: vez(a, s, agora, inicios.get(s.referencia_id!)) }))
+    .map((s) => ({ s, v: vez(barbearia.demo, a, s, agora, inicios.get(s.referencia_id!)) }))
     // quem sai primeiro em cima; sem próximo envio, no fim
     .sort((x, y) => (x.v?.quando ?? "9").localeCompare(y.v?.quando ?? "9"));
   const revisar = emAberto.filter((x) => paraRevisar(a, x.s, x.v));
@@ -563,7 +580,9 @@ export async function carregarLateral(
   const estado = lista === "revisar" || lista === "sequencia" ? "na_sequencia" : ESTADO_DA_LISTA[lista];
   const s = daCliente.find((x) => x.estado === estado) ?? daCliente[0];
   const v =
-    s?.estado === "na_sequencia" ? vez(a, s, agora, marcacoes.find((m) => m.id === s.referencia_id && m.inicio > agora)?.inicio) : null;
+    s?.estado === "na_sequencia"
+      ? vez(barbearia.demo, a, s, agora, marcacoes.find((m) => m.id === s.referencia_id && m.inicio > agora)?.inicio)
+      : null;
 
   let envio: Ficha["envio"] = null;
   if (s && v) {
@@ -620,11 +639,11 @@ async function acharAberta(db: SupabaseClient, barbearia: Barbearia, id: unknown
   const linha = achado(
     await db
       .from("sequencias")
-      .select(`${COLUNAS}, automacoes(id, tipo, ligada, modo, passos, config), clientes(nao_chamar)`)
+      .select(`${COLUNAS}, automacoes(id, tipo, ligada, modo, passos, config), clientes(nao_chamar, whatsapp)`)
       .eq("barbearia_id", barbearia.id)
       .eq("id", id)
       .maybeSingle(),
-  ) as unknown as (Seq & { automacoes: Automacao; clientes: { nao_chamar: string[] } }) | null;
+  ) as unknown as (Seq & { automacoes: Automacao; clientes: { nao_chamar: string[]; whatsapp: string } }) | null;
   if (!linha) return SUMIU;
   const { automacoes: a, clientes, ...s } = linha;
   if (s.estado !== "na_sequencia") return "Essa sequência já foi encerrada.";
@@ -645,9 +664,9 @@ async function acharAberta(db: SupabaseClient, barbearia: Barbearia, id: unknown
     );
     inicio = m ? doBanco(m.inicio) : undefined;
   }
-  const v = vez(a, s, agora, inicio);
+  const v = vez(barbearia.demo, a, s, agora, inicio);
   if (!v) return "Não há mais mensagem para enviar nesta sequência.";
-  return v.passo === passo ? { a, s, v, agora, inicio } : MUDOU;
+  return v.passo === passo ? { a, s, v, agora, inicio, whatsapp: clientes.whatsapp } : MUDOU;
 }
 type Aberta = Exclude<Awaited<ReturnType<typeof acharAberta>>, string>;
 
@@ -741,6 +760,7 @@ export async function programarEnvio(
   quando: unknown,
   passo: unknown,
 ): Promise<Resposta> {
+  if (!barbearia.demo) return recusa(SEM_OFICIAL);
   const p = await acharAberta(db, barbearia, id, passo);
   if (typeof p === "string") return recusa(p);
   if (typeof quando !== "string" || !diaValido(quando.slice(0, 10)) || quando[10] !== "T" || !HORA.test(quando.slice(11)))
@@ -750,17 +770,40 @@ export async function programarEnvio(
   return marcarEnvio(db, barbearia, p, quando);
 }
 
-/** Marca o envio para agora e roda o motor, que confere tudo de novo antes de mandar. */
-export async function enviarJa(db: SupabaseClient, barbearia: Barbearia, id: unknown, passo: unknown): Promise<Resposta> {
+/**
+ * Marca o envio para agora e roda o motor, que confere tudo de novo antes de mandar. Em barbearia real, "mandar"
+ * é gravar e devolver o `link` do WhatsApp: ele só vem para quem gravou a mensagem, então duas abas não abrem
+ * o mesmo envio.
+ */
+export async function enviarJa(
+  db: SupabaseClient,
+  barbearia: Barbearia,
+  id: unknown,
+  passo: unknown,
+): Promise<Resposta & { link?: string }> {
   const p = await acharAberta(db, barbearia, id, passo);
   if (typeof p === "string") return recusa(p);
+  if (!barbearia.demo && !whatsappCompleto(p.whatsapp))
+    return recusa("Confira o WhatsApp no cadastro do cliente: falta DDD ou algum dígito.");
   const marcado = await marcarEnvio(db, barbearia, p, p.agora);
   if (!marcado.ok) return marcado;
-  await rodarAutomacoes(db, barbearia.id);
+  const { enviadas } = await rodarAutomacoes(db, barbearia.id, { enviar: p.s.id });
+  if (!barbearia.demo && enviadas) {
+    const gravada = dados(
+      await db
+        .from("mensagens")
+        .select("texto")
+        .eq("barbearia_id", barbearia.id)
+        .eq("sequencia_id", p.s.id)
+        .eq("passo", p.v.passo)
+        .single(),
+    )!;
+    return { ok: true, link: linkWhatsapp(p.whatsapp, gravada.texto) };
+  }
   const depois = dados(
     await db.from("sequencias").select("estado, passo_feito").eq("barbearia_id", barbearia.id).eq("id", p.s.id).single(),
   )!;
-  if (depois.passo_feito >= p.v.passo) return { ok: true };
+  if (depois.passo_feito >= p.v.passo) return barbearia.demo ? { ok: true } : recusa(MUDOU);
   return recusa(
     depois.estado === "na_sequencia" ? "Não deu para enviar agora. Tente de novo." : "Não foi enviada: a sequência foi encerrada.",
   );
@@ -774,5 +817,110 @@ export async function pularPasso(db: SupabaseClient, barbearia: Barbearia, id: u
     passo_feito: p.v.passo,
     ultimo_envio: p.agora.slice(0, 10),
     rascunho: null,
+  });
+}
+
+/** O pedido de não receber mais: o tipo entra em `nao_chamar` e o que estava em aberto dele é encerrado. */
+export async function naoChamarMais(db: SupabaseClient, barbearia: Barbearia, id: unknown): Promise<Resposta> {
+  if (typeof id !== "string") return recusa(SUMIU);
+  const s = achado(
+    await db
+      .from("sequencias")
+      .select("cliente_id, automacao_id, automacoes(tipo), clientes(nao_chamar)")
+      .eq("barbearia_id", barbearia.id)
+      .eq("id", id)
+      .maybeSingle(),
+  ) as unknown as {
+    cliente_id: string;
+    automacao_id: string;
+    automacoes: { tipo: TipoAutomacao };
+    clientes: { nao_chamar: string[] };
+  } | null;
+  if (!s) return recusa(SUMIU);
+  const nao_chamar = [...new Set([...s.clientes.nao_chamar, s.automacoes.tipo])];
+  dados(await db.from("clientes").update({ nao_chamar }).eq("barbearia_id", barbearia.id).eq("id", s.cliente_id));
+  dados(
+    await db
+      .from("sequencias")
+      .update({ estado: "parou", encerrada_em: agoraDemo(barbearia.deslocamentoDias).slice(0, 10), rascunho: null })
+      .eq("barbearia_id", barbearia.id)
+      .eq("automacao_id", s.automacao_id)
+      .eq("cliente_id", s.cliente_id)
+      .eq("estado", "na_sequencia"),
+  );
+  return { ok: true };
+}
+
+// --- "Enviar hoje": o que está vencido em todas as automações ---
+
+/** Lembretes primeiro, pelo horário do atendimento; depois o resto, pela hora de envio. */
+async function vencidos(db: SupabaseClient, barbearia: Barbearia, agora: string) {
+  const automacoes = new Map(
+    (await carregarAutomacoes(db, barbearia.id)).filter((a) => a.ligada && a.modo !== "manual").map((a) => [a.id, a]),
+  );
+  type Aberta = Seq & { automacao_id: string; clientes: { nome: string; whatsapp: string; lembretes: boolean; nao_chamar: string[] } };
+  const [abertas, inicios] = await Promise.all([
+    todas<Aberta>(() =>
+      db
+        .from("sequencias")
+        .select(`${COLUNAS}, automacao_id, clientes(nome, whatsapp, lembretes, nao_chamar)`)
+        .eq("barbearia_id", barbearia.id)
+        .eq("estado", "na_sequencia")
+        .order("id"),
+    ),
+    iniciosMarcados(db, barbearia.id, agora),
+  ]);
+  return abertas
+    .flatMap((s) => {
+      const a = automacoes.get(s.automacao_id);
+      if (!a || s.clientes.nao_chamar.includes(a.tipo) || (a.tipo === "lembrete" && !s.clientes.lembretes)) return [];
+      const inicio = inicios.get(s.referencia_id!);
+      const v = vez(barbearia.demo, a, s, agora, inicio);
+      if (!v?.devido) return [];
+      const ordem = a.tipo === "lembrete" ? `0 ${inicio}` : `1 ${v.quando}`;
+      return [{ a, s, numero: v.passo, ordem: `${ordem} ${s.clientes.nome}` }];
+    })
+    .sort((x, y) => x.ordem.localeCompare(y.ordem));
+}
+
+/** O contador do menu. */
+export async function contarFila(db: SupabaseClient, barbearia: Barbearia): Promise<number> {
+  return (await vencidos(db, barbearia, agoraDemo(barbearia.deslocamentoDias))).length;
+}
+
+export type ItemFila = {
+  id: string; // da sequência
+  clienteId: string;
+  cliente: string;
+  tipo: TipoAutomacao;
+  passo: number;
+  total: number;
+  nomePasso: string;
+  texto: string;
+  /** O campo sem valor que impede o envio. */
+  falta: string | null;
+  semNumero: boolean;
+};
+
+// ponytail: sem paginação; pôr quando uma barbearia passar de algumas centenas de envios num dia
+export async function carregarFila(db: SupabaseClient, barbearia: Barbearia): Promise<ItemFila[]> {
+  const agora = agoraDemo(barbearia.deslocamentoDias);
+  const itens = await vencidos(db, barbearia, agora);
+  const previas = await previasDosPassos(db, barbearia, itens, agora);
+  return itens.map(({ a, s, numero }, i): ItemFila => {
+    const editado = s.rascunho?.passo === numero && s.rascunho.editada ? s.rascunho : null;
+    const texto = editado ? comHorarios(editado.texto, previas[i].campos) : previas[i].texto;
+    return {
+      id: s.id,
+      clienteId: s.cliente_id,
+      cliente: s.clientes.nome,
+      tipo: a.tipo,
+      passo: numero,
+      total: a.passos.length,
+      nomePasso: a.passos[numero - 1].nome,
+      texto,
+      falta: texto.match(SOBRA)?.[0] ?? null,
+      semNumero: !whatsappCompleto(s.clientes.whatsapp),
+    };
   });
 }

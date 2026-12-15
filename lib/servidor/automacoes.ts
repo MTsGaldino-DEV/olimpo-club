@@ -226,6 +226,19 @@ export async function previaDoPasso(
   return montarPasso(base, barbearia, a, s, cliente, numero, agora);
 }
 
+/** `previaDoPasso` para a fila inteira, numa leitura só. */
+export async function previasDosPassos(
+  db: SupabaseClient,
+  barbearia: Barbearia,
+  itens: { a: Pick<Automacao, "passos" | "config">; s: Pick<Sequencia, "cliente_id" | "referencia_id" | "iniciada_em">; numero: number }[],
+  agora: string,
+) {
+  if (!itens.length) return [];
+  const base = await carregarBase(db, barbearia, agora.slice(0, 10));
+  const clientes = new Map(base.clientes.map((c) => [c.id, c]));
+  return itens.map(({ a, s, numero }) => montarPasso(base, barbearia, a, s, clientes.get(s.cliente_id)!, numero, agora));
+}
+
 /** Uma conversa por número. A nova fica no estado padrão ("agente"): quem responder é atendido por ele. */
 export async function acharOuCriarConversa(db: SupabaseClient, barbeariaId: string, whatsapp: string, clienteId: string | null) {
   dados(
@@ -252,7 +265,10 @@ export async function acharOuCriarConversa(db: SupabaseClient, barbeariaId: stri
   return conversa;
 }
 
-/** Grava o envio na conversa do cliente e avança a sequência. `em` é texto local "YYYY-MM-DDTHH:mm". */
+/**
+ * Grava o envio na conversa do cliente e avança a sequência. `em` é texto local "YYYY-MM-DDTHH:mm".
+ * False: esse passo já tinha sido gravado por outra execução.
+ */
 export async function enviarModelo(
   db: SupabaseClient,
   p: {
@@ -265,7 +281,7 @@ export async function enviarModelo(
     editada: boolean;
     em: string;
   },
-): Promise<void> {
+): Promise<boolean> {
   if (SOBRA.test(p.texto)) throw new Error("A mensagem tem campo sem preencher.");
   const { whatsapp } = dados(
     await db.from("clientes").select("whatsapp").eq("barbearia_id", p.barbeariaId).eq("id", p.clienteId).single(),
@@ -303,6 +319,7 @@ export async function enviarModelo(
       .eq("id", p.sequenciaId)
       .lt("passo_feito", p.passo),
   );
+  return !r.error;
 }
 
 /** Ninguém entra de novo se pediu para parar, e nenhuma sequência anterior pode estar segurando. */
@@ -313,11 +330,14 @@ function livre(anteriores: Sequencia[], hoje: string, pausaDias: number, pediuPa
   );
 }
 
-/** `porData` ("Simular próximo dia"): a demo não espera o relógio, envio agendado sai quando chega o dia. */
+/**
+ * `porData` ("Simular próximo dia"): a demo não espera o relógio, envio agendado sai quando chega o dia.
+ * Barbearia real (sem `demo`): só grava mensagem da sequência `enviar`, a que o dono mandou pelo WhatsApp.
+ */
 export async function rodarAutomacoes(
   db: SupabaseClient,
   barbeariaId: string,
-  { porData = false } = {},
+  { porData = false, enviar: pedida }: { porData?: boolean; enviar?: string } = {},
 ): Promise<{ enviadas: number; paraRevisar: number; encerradas: number }> {
   const total = { enviadas: 0, paraRevisar: 0, encerradas: 0 };
   const barbearia = await carregarBarbearia(db, { id: barbeariaId });
@@ -483,7 +503,7 @@ export async function rodarAutomacoes(
         total.paraRevisar++;
         return;
       }
-      await enviarModelo(db, {
+      const gravada = await enviarModelo(db, {
         barbeariaId,
         sequenciaId: s.id,
         clienteId: s.cliente_id,
@@ -495,14 +515,16 @@ export async function rodarAutomacoes(
         // Agendado para hoje (ou "enviar agora") sai com a hora marcada pelo dono.
         em: [agendado?.startsWith(hoje) ? agendado : `${hoje}T${a.config.horarioEnvio ?? "10:00"}`, agora].sort()[0],
       });
-      total.enviadas++;
+      if (gravada) total.enviadas++;
     };
 
     const rascunho = s.rascunho;
     // no modo manual nada sai, nem o que foi agendado antes; passo que foi removido também não
-    if (rascunho?.programadoPara && a.modo !== "manual" && a.passos[rascunho.passo - 1]) {
-      const chegou = porData ? rascunho.programadoPara.slice(0, 10) <= hoje : rascunho.programadoPara <= agora;
-      if (chegou) await enviar(atual(rascunho), rascunho.programadoPara);
+    // em barbearia real, envio marcado que sobrou de uma tentativa não vale: só o da sequência pedida
+    const marcado = barbearia.demo || s.id === pedida ? rascunho?.programadoPara : null;
+    if (marcado && a.modo !== "manual" && a.passos[rascunho!.passo - 1]) {
+      const chegou = porData ? marcado.slice(0, 10) <= hoje : marcado <= agora;
+      if (chegou) await enviar(atual(rascunho!), marcado);
       continue;
     }
 
@@ -521,7 +543,8 @@ export async function rodarAutomacoes(
     }
     if (numero === null || a.modo === "manual") continue;
     const guardado = rascunho?.passo === numero ? rascunho : null;
-    if (a.modo === "automatico") await enviar(guardado ? atual(guardado) : montar(numero));
+    // automático só na demonstração; em barbearia real vale como semi
+    if (a.modo === "automatico" && barbearia.demo) await enviar(guardado ? atual(guardado) : montar(numero));
     else if (!guardado) {
       await gravar(s, { rascunho: montar(numero) });
       total.paraRevisar++;

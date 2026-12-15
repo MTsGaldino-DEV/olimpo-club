@@ -86,7 +86,14 @@ export default async function Automacao({
         )}
         {aba === "configuracoes" && (
           // a chave descarta o que não foi salvo ao trocar de automação
-          <Configuracoes key={a.tipo} automacao={a} exemplo={exemplo} retornoDias={barbearia.retornoDias} hoje={hoje} />
+          <Configuracoes
+            key={a.tipo}
+            automacao={a}
+            exemplo={exemplo}
+            retornoDias={barbearia.retornoDias}
+            hoje={hoje}
+            demo={barbearia.demo}
+          />
         )}
       </div>
 
@@ -98,6 +105,7 @@ export default async function Automacao({
           modo={a.modo}
           ligada={a.ligada}
           agora={agora}
+          demo={barbearia.demo}
           sugestao={`${addDias(hoje, 1)}T${a.config.horarioEnvio ?? "10:00"}`}
           fechar={`/painel/clientes/${a.tipo}?lista=${lista}${pagina > 1 ? `&p=${pagina}` : ""}`}
         />
