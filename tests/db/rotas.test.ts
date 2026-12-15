@@ -25,6 +25,8 @@ const { GET } = await import("../../app/api/[slug]/cliente/route.ts");
 const { GET: LISTAR, POST } = await import("../../app/api/[slug]/agendamentos/route.ts");
 const { PATCH } = await import("../../app/api/[slug]/agendamentos/[id]/route.ts");
 
+const { agendar } = await import("../../lib/servidor/agendar.ts");
+
 const db = admin();
 const dia = diaTeste();
 type T = Awaited<ReturnType<typeof criarBarbeariaTeste>>;
@@ -38,28 +40,36 @@ async function comLoja(fn: (t: T) => Promise<void>) {
   }
 }
 
-async function consultar(slug: string, busca: string) {
-  const r = await GET(new Request(`http://teste/api/${slug}/cliente?${busca}`), { params: Promise.resolve({ slug }) });
+const comCookie = (cookie?: string): Record<string, string> => (cookie ? { cookie } : {});
+
+async function consultar(slug: string, busca: string, cookie?: string) {
+  const pedido = new Request(`http://teste/api/${slug}/cliente?${busca}`, { headers: comCookie(cookie) });
+  const r = await GET(pedido, { params: Promise.resolve({ slug }) });
   return { status: r.status, corpo: await r.json() };
 }
 
-async function enviar(slug: string, corpo: unknown) {
+/** `gravado`: o Set-Cookie inteiro, só quando a rota manda um. */
+async function enviar(slug: string, corpo: unknown, cookie?: string) {
   const pedido = new Request(`http://teste/api/${slug}/agendamentos`, {
     method: "POST",
+    headers: comCookie(cookie),
     body: typeof corpo === "string" ? corpo : JSON.stringify(corpo),
   });
   const r = await POST(pedido, { params: Promise.resolve({ slug }) });
+  const gravado = r.headers.get("set-cookie");
+  return { status: r.status, corpo: await r.json(), ...(gravado && { gravado }) };
+}
+
+async function listar(slug: string, busca: string, cookie?: string) {
+  const pedido = new Request(`http://teste/api/${slug}/agendamentos?${busca}`, { headers: comCookie(cookie) });
+  const r = await LISTAR(pedido, { params: Promise.resolve({ slug }) });
   return { status: r.status, corpo: await r.json() };
 }
 
-async function listar(slug: string, busca: string) {
-  const r = await LISTAR(new Request(`http://teste/api/${slug}/agendamentos?${busca}`), { params: Promise.resolve({ slug }) });
-  return { status: r.status, corpo: await r.json() };
-}
-
-async function mudar(slug: string, id: string, corpo: unknown) {
+async function mudar(slug: string, id: string, corpo: unknown, cookie?: string) {
   const pedido = new Request(`http://teste/api/${slug}/agendamentos/${id}`, {
     method: "PATCH",
+    headers: comCookie(cookie),
     body: typeof corpo === "string" ? corpo : JSON.stringify(corpo),
   });
   const r = await PATCH(pedido, { params: Promise.resolve({ slug, id }) });
@@ -258,4 +268,170 @@ test("mudança: remarcar move o mesmo agendamento e cancelar tira da lista", () 
     assert.equal((await ler(id)).status, "cancelado");
     assert.deepEqual((await listar(t.slug, `w=${w}`)).corpo, []);
     assert.deepEqual(await mudar(t.slug, id, { w, acao: "cancelar" }), NAO_ENCONTRADO);
+  }));
+
+async function comLojaReal(fn: (t: T) => Promise<void>) {
+  const t = await criarBarbeariaTeste(db, { demo: false });
+  try {
+    await fn(t);
+  } finally {
+    await t.limpar();
+  }
+}
+
+/** Marca pela rota e devolve o id e o "nome=valor" que o navegador passaria a mandar. */
+async function marcar(t: T, o: Record<string, unknown> = {}, cookie?: string) {
+  const r = await enviar(t.slug, pedido(t, o), cookie);
+  assert.equal(r.status, 201, JSON.stringify(r.corpo));
+  return { id: r.corpo.agendamento.id as string, cookie: r.gravado?.split(";")[0] ?? "" };
+}
+
+const OUTRO_APARELHO = {
+  status: 403,
+  corpo: { erro: "invalido", mensagem: "Este horário foi marcado em outro aparelho. Fale com a barbearia." },
+};
+const LIMITE = {
+  status: 400,
+  corpo: { erro: "invalido", mensagem: "Você já tem 3 horários marcados. Cancele um ou fale com a barbearia." },
+};
+const W = "33998124471";
+const marcados = async (t: T) =>
+  (await db.from("agendamentos").select("id").eq("barbearia_id", t.barbeariaId).eq("status", "marcado")).data!.length;
+
+test("barbearia real: o cookie de quem marcou é httpOnly, do endereço da barbearia e dura um ano", () =>
+  comLojaReal(async (t) => {
+    const r = await enviar(t.slug, pedido(t));
+    assert.equal(r.status, 201);
+    const [valor, ...atributos] = r.gravado!.split("; ");
+    assert.ok(valor.startsWith(`oc_${t.slug}=${r.corpo.agendamento.id}.`), valor);
+    assert.deepEqual(atributos, [`Path=/api/${t.slug}`, "Max-Age=31536000", "HttpOnly", "SameSite=Lax"]);
+  }));
+
+test("barbearia real: sem o cookie não lista, não cancela e não remarca", () =>
+  comLojaReal(async (t) => {
+    const { id, cookie } = await marcar(t);
+    const adulterado = cookie.slice(0, -1) + (cookie.endsWith("A") ? "B" : "A");
+    for (const c of [undefined, adulterado, `oc_${t.slug}=${id}`]) {
+      assert.deepEqual(await listar(t.slug, `w=${W}`, c), { status: 200, corpo: [] }, c);
+      assert.deepEqual(await mudar(t.slug, id, { w: W, acao: "cancelar" }, c), OUTRO_APARELHO, c);
+      assert.deepEqual(await mudar(t.slug, id, { w: W, acao: "remarcar", inicio: `${dia}T15:00` }, c), OUTRO_APARELHO, c);
+    }
+    const g = await ler(id);
+    assert.equal(g.status, "marcado");
+    assert.equal(Date.parse(g.inicio), Date.parse(paraBanco(`${dia}T10:00`)));
+  }));
+
+test("barbearia real: com o cookie lista só os deste aparelho, remarca e cancela", () =>
+  comLojaReal(async (t) => {
+    const meu = await marcar(t);
+    const [eu] = (await db.from("clientes").select("id").eq("barbearia_id", t.barbeariaId)).data!;
+    const deOutroAparelho = await inserir(t, eu.id, `${dia}T11:00`);
+    const lista = await listar(t.slug, `w=${W}`, `tema=escuro; ${meu.cookie}`);
+    assert.deepEqual(lista.corpo.map((h: { id: string }) => h.id), [meu.id]);
+    assert.deepEqual(await mudar(t.slug, deOutroAparelho, { w: W, acao: "cancelar" }, meu.cookie), OUTRO_APARELHO);
+    // o número do pedido tem de ser o dono do horário
+    assert.deepEqual(await mudar(t.slug, meu.id, { w: "33911110002", acao: "cancelar" }, meu.cookie), NAO_ENCONTRADO);
+    assert.deepEqual((await listar(t.slug, "w=33911110002", meu.cookie)).corpo, []);
+
+    const r = await mudar(t.slug, meu.id, { w: W, acao: "remarcar", inicio: `${dia}T15:00` }, meu.cookie);
+    assert.equal(r.status, 200);
+    assert.equal((await listar(t.slug, `w=${W}`, meu.cookie)).corpo[0].inicio, `${dia}T15:00`);
+    assert.deepEqual(await mudar(t.slug, meu.id, { w: W, acao: "cancelar" }, meu.cookie), { status: 200, corpo: { ok: true } });
+    assert.deepEqual((await listar(t.slug, `w=${W}`, meu.cookie)).corpo, []);
+  }));
+
+test("barbearia real: marcar de novo acumula os ids, e o cookie de uma barbearia não vale em outra", () =>
+  comLojaReal((t) =>
+    comLojaReal(async (vizinha) => {
+      const um = await marcar(t);
+      const dois = await marcar(t, { inicio: `${dia}T11:00` }, um.cookie);
+      assert.deepEqual((await listar(t.slug, `w=${W}`, dois.cookie)).corpo.map((h: { id: string }) => h.id), [um.id, dois.id]);
+      const la = await marcar(vizinha);
+      // mesmo trocando o nome do cookie para o da vizinha, a assinatura é de uma barbearia só
+      const [euLa] = (await db.from("clientes").select("id").eq("barbearia_id", vizinha.barbeariaId)).data!;
+      const alvo = await inserir(vizinha, euLa.id, `${dia}T16:00`);
+      const trocado = dois.cookie.replace(`oc_${t.slug}=`, `oc_${vizinha.slug}=`);
+      assert.deepEqual(await listar(vizinha.slug, `w=${W}`, trocado), { status: 200, corpo: [] });
+      assert.deepEqual(await mudar(vizinha.slug, alvo, { w: W, acao: "cancelar" }, trocado), OUTRO_APARELHO);
+      assert.equal((await listar(vizinha.slug, `w=${W}`, la.cookie)).corpo.length, 1);
+    }),
+  ));
+
+test("barbearia real: nome e plano só para o aparelho que criou o cadastro", () =>
+  comLojaReal(async (t) => {
+    const busca = `w=${W}&dia=${dia}`;
+    const desconhecido = { status: 200, corpo: { conhecido: false } };
+    const dono = await marcar(t);
+    assert.deepEqual(await consultar(t.slug, busca), desconhecido);
+    assert.equal((await consultar(t.slug, busca, dono.cookie)).corpo.nome, "Lucas");
+    // marcar com o número dos outros não dá o cadastro deles
+    await db.from("clientes").update({ criado_em: "2030-01-01T10:00:00-03:00" }).eq("barbearia_id", t.barbeariaId);
+    const curioso = await marcar(t, { inicio: `${dia}T11:00`, nome: "Curioso" });
+    assert.deepEqual(await consultar(t.slug, busca, curioso.cookie), desconhecido);
+  }));
+
+test("barbearia real: marcar sem nome não revela se o número é cliente", () =>
+  comLojaReal(async (t) => {
+    const semNome = { nome: undefined, inicio: `${dia}T11:00` };
+    const pedeNome = { status: 400, corpo: { erro: "invalido", mensagem: "Informe o nome, com 2 a 60 caracteres." } };
+    const dono = await marcar(t);
+    assert.deepEqual(await enviar(t.slug, pedido(t, semNome)), pedeNome);
+    assert.deepEqual(await enviar(t.slug, pedido(t, { ...semNome, whatsapp: "33911110002" })), pedeNome);
+    // o aparelho do cadastro já é conhecido e a tela não manda o nome
+    await marcar(t, semNome, dono.cookie);
+  }));
+
+test("barbearia real: o quarto horário futuro do número é recusado; remarcar e outra origem passam", () =>
+  comLojaReal(async (t) => {
+    let cookie = "";
+    const ids: string[] = [];
+    for (const hora of ["09:00", "10:00", "11:00"]) {
+      const m = await marcar(t, { inicio: `${dia}T${hora}` }, cookie);
+      cookie = m.cookie;
+      ids.push(m.id);
+    }
+    assert.deepEqual(await enviar(t.slug, pedido(t, { inicio: `${dia}T14:00`, nome: "Lucas" }), cookie), LIMITE);
+    assert.equal(await marcados(t), 3);
+    // outro número não é afetado
+    await marcar(t, { inicio: `${dia}T14:00`, whatsapp: "33911110002" });
+    const r = await mudar(t.slug, ids[0], { w: W, acao: "remarcar", inicio: `${dia}T15:00` }, cookie);
+    assert.equal(r.status, 200);
+
+    const [eu] = (await db.from("clientes").select("id").eq("barbearia_id", t.barbeariaId).eq("whatsapp", W)).data!;
+    const painel = await agendar(db, {
+      barbeariaId: t.barbeariaId, barbeiroId: t.barbeiroIds[0], inicio: `${dia}T16:00`,
+      servicoIds: [t.servicoIds.corte], cliente: { id: eu.id }, origem: "painel",
+    });
+    assert.ok(painel.ok);
+
+    // cancelado e passado não contam
+    for (const id of ids.slice(0, 2)) await mudar(t.slug, id, { w: W, acao: "cancelar" }, cookie);
+    await inserir(t, eu.id, "2020-01-02T10:00");
+    await marcar(t, { inicio: `${dia}T17:00` }, cookie);
+  }));
+
+test("barbearia real: pedidos simultâneos não passam do limite", () =>
+  comLojaReal(async (t) => {
+    const primeiro = await marcar(t, { inicio: `${dia}T09:00` });
+    const respostas = await Promise.all(
+      ["10:00", "11:00", "14:00", "15:00", "16:00"].map((h) =>
+        enviar(t.slug, pedido(t, { inicio: `${dia}T${h}` }), primeiro.cookie)),
+    );
+    for (const r of respostas) if (r.status !== 201) assert.deepEqual(r, LIMITE);
+    assert.ok((await marcados(t)) <= 3);
+    assert.equal(await marcados(t), 1 + respostas.filter((r) => r.status === 201).length);
+  }));
+
+test("demonstração: sem cookie, lista, cancela, mostra o nome e passa de 3 horários", () =>
+  comLoja(async (t) => {
+    const ids: string[] = [];
+    for (const hora of ["09:00", "10:00", "11:00", "14:00"]) {
+      const r = await enviar(t.slug, pedido(t, { inicio: `${dia}T${hora}` }));
+      assert.equal(r.status, 201);
+      assert.equal(r.gravado, undefined);
+      ids.push(r.corpo.agendamento.id);
+    }
+    assert.equal((await listar(t.slug, `w=${W}`)).corpo.length, 4);
+    assert.equal((await consultar(t.slug, `w=${W}&dia=${dia}`)).corpo.nome, "Lucas");
+    assert.equal((await mudar(t.slug, ids[0], { w: W, acao: "cancelar" })).status, 200);
   }));

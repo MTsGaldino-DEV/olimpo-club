@@ -136,12 +136,33 @@ export async function acharCliente(
   db: SupabaseClient,
   barbeariaId: string,
   whatsapp: string,
-): Promise<{ id: string; nome: string; nascimento: string | null } | null> {
+): Promise<{ id: string; nome: string; nascimento: string | null; criado_em: string } | null> {
   const numero = limparWhatsapp(whatsapp);
   if (!numero) return null;
   return dados(
-    await db.from("clientes").select("id, nome, nascimento").eq("barbearia_id", barbeariaId).eq("whatsapp", numero).maybeSingle(),
+    await db.from("clientes").select("id, nome, nascimento, criado_em").eq("barbearia_id", barbeariaId).eq("whatsapp", numero).maybeSingle(),
   );
+}
+
+/**
+ * O aparelho pode ver nome e plano do número? Só se um dos horários do cookie é o que criou o cadastro
+ * (mesmo `criado_em`): senão bastaria marcar com o número dos outros.
+ * ponytail: cadastro feito pelo painel ou importado nunca é reconhecido; só com código no WhatsApp.
+ */
+export async function cadastroDoAparelho(db: SupabaseClient, barbeariaId: string, whatsapp: string, ids: string[]) {
+  const cliente = ids.length ? await acharCliente(db, barbeariaId, whatsapp) : null;
+  if (!cliente) return false;
+  const criadores = dados(
+    await db
+      .from("agendamentos")
+      .select("id")
+      .eq("barbearia_id", barbeariaId)
+      .eq("cliente_id", cliente.id)
+      .eq("criado_em", cliente.criado_em)
+      .in("id", ids)
+      .limit(1),
+  );
+  return !!criadores?.length;
 }
 
 /**

@@ -12,5 +12,5 @@ export default async function Pagina({
   const b = await barbeariaDoSlug((await params).slug);
   if (!b.ativa) return <Indisponivel />;
   const { w } = await searchParams;
-  return <MeusHorarios slug={b.slug} nome={b.nome} logoSvg={b.logoSvg} whatsappInicial={typeof w === "string" ? w : ""} />;
+  return <MeusHorarios slug={b.slug} nome={b.nome} logoSvg={b.logoSvg} whatsappInicial={typeof w === "string" ? w : ""} demo={b.demo} />;
 }

@@ -26,6 +26,7 @@ export type Resultado =
 const invalido = (mensagem: string): Resultado => ({ ok: false, erro: "invalido", mensagem });
 const OCUPADO: Resultado = { ok: false, erro: "ocupado", mensagem: "Esse horário acabou de ser ocupado. Escolha outro." };
 const NAO_ENCONTRADO = "Agendamento não encontrado.";
+const LIMITE = "Você já tem 3 horários marcados. Cancele um ou fale com a barbearia.";
 
 const inicioValido = (inicio: string) => /^.{10}T([01]\d|2[0-3]):[0-5]\d$/.test(inicio) && diaValido(inicio.slice(0, 10));
 
@@ -152,6 +153,21 @@ export async function agendar(db: SupabaseClient, p: PedidoAgendamento): Promise
     dados(await db.from("clientes").update(novos).eq("barbearia_id", barbearia.id).eq("id", clienteId));
   }
 
+  // Barbearia real: a área pública deixa cada número com no máximo 3 horários futuros.
+  const limitado = p.origem === "cliente" && !barbearia.demo;
+  const futuros = async () => {
+    const r = await db
+      .from("agendamentos")
+      .select("id", { count: "exact", head: true })
+      .eq("barbearia_id", barbearia.id)
+      .eq("cliente_id", clienteId)
+      .eq("status", "marcado")
+      .gt("inicio", paraBanco(agora));
+    dados(r);
+    return r.count!;
+  };
+  if (limitado && (await futuros()) >= 3) return invalido(LIMITE);
+
   // ponytail: dois pedidos simultâneos do mesmo assinante podem usar o último corte duas vezes; travar no banco se importar.
   const assinante = await planoDoCliente(db, barbearia.id, clienteId!, dia);
   const preco = aplicarPlano({ selecionados: p.servicoIds, servicos, hoje, ...assinante });
@@ -176,6 +192,11 @@ export async function agendar(db: SupabaseClient, p: PedidoAgendamento): Promise
   );
   if (!gravado) return OCUPADO;
   const id: string = gravado.data!.id;
+  // pedidos simultâneos passam juntos pela contagem de cima: quem contar por último desfaz o seu
+  if (limitado && (await futuros()) > 3) {
+    dados(await db.from("agendamentos").delete().eq("barbearia_id", barbearia.id).eq("id", id));
+    return invalido(LIMITE);
+  }
 
   await fecharSequencias(db, barbearia.id, clienteId!, id, hoje);
   return {

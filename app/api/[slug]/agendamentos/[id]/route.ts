@@ -1,4 +1,5 @@
 // Rota pública para o cliente remarcar ou cancelar. O número vai sempre para a regra: sem ele, ela agiria como o dono.
+import { idsDoAparelho } from "@/lib/aparelho";
 import { lerMudanca } from "@/lib/pedido";
 import { cancelar, remarcar } from "@/lib/servidor/agendar";
 import { carregarBarbearia } from "@/lib/servidor/carregar";
@@ -14,6 +15,8 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ sl
   const db = criarAdmin();
   const barbearia = await carregarBarbearia(db, { slug });
   if (!barbearia?.ativa) return erro("Barbearia não encontrada.", 404);
+  if (!barbearia.demo && !idsDoAparelho(request, barbearia).includes(id))
+    return erro("Este horário foi marcado em outro aparelho. Fale com a barbearia.", 403);
   const alvo = { barbeariaId: barbearia.id, agendamentoId: id, whatsapp: mudanca.whatsapp };
 
   if (mudanca.acao === "cancelar") {

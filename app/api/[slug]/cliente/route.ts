@@ -1,6 +1,8 @@
 // Rota pública: responde a quem digitar um número. Só o primeiro nome e o que a tela precisa para o preço.
+// Barbearia real: só ao aparelho que criou o cadastro; aos outros, como número desconhecido.
+import { idsDoAparelho } from "@/lib/aparelho";
 import { diaValido, limparWhatsapp } from "@/lib/horarios";
-import { acharCliente, carregarBarbearia, planoDoCliente } from "@/lib/servidor/carregar";
+import { acharCliente, cadastroDoAparelho, carregarBarbearia, planoDoCliente } from "@/lib/servidor/carregar";
 import { criarAdmin } from "@/lib/supabase/admin";
 
 const erro = (mensagem: string, status = 400) => Response.json({ mensagem }, { status });
@@ -15,7 +17,9 @@ export async function GET(request: Request, { params }: { params: Promise<{ slug
   const db = criarAdmin();
   const barbearia = await carregarBarbearia(db, { slug: (await params).slug });
   if (!barbearia?.ativa) return erro("Barbearia não encontrada", 404);
-  const cliente = await acharCliente(db, barbearia.id, numero);
+  const liberado =
+    barbearia.demo || (await cadastroDoAparelho(db, barbearia.id, numero, idsDoAparelho(request, barbearia)));
+  const cliente = liberado ? await acharCliente(db, barbearia.id, numero) : null;
   if (!cliente) return Response.json({ conhecido: false });
 
   const { plano, assinatura, usadosNoCiclo } = await planoDoCliente(db, barbearia.id, cliente.id, dia);

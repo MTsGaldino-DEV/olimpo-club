@@ -16,11 +16,13 @@ export function MeusHorarios({
   nome,
   logoSvg,
   whatsappInicial,
+  demo,
 }: {
   slug: string;
   nome: string;
   logoSvg: string;
   whatsappInicial: string;
+  demo: boolean;
 }) {
   const [whatsapp, setWhatsapp] = useState(() => mascaraWhatsapp(whatsappInicial));
   const numero = whatsappCompleto(whatsapp);
@@ -118,6 +120,11 @@ export function MeusHorarios({
         {atual?.horarios?.length === 0 && (
           <div className="mt-8 text-center">
             <p className="text-sm font-bold">Nenhum horário marcado</p>
+            {!demo && (
+              <p className="mt-1.5 text-xs text-mute">
+                Só aparecem aqui os horários marcados neste aparelho. Para os outros, fale com a barbearia.
+              </p>
+            )}
             <Link
               href={`/${slug}/agendar`}
               className="mt-4 grid h-[52px] place-items-center rounded-2xl bg-accent text-[15px] font-bold text-ink"
